@@ -186,6 +186,7 @@ model User {
   psychometricDisclaimerAcknowledgements PsychometricDisclaimerAcknowledgement[]
 
   // Marketplace
+  marketplaceExperiences MarketplaceExperience[]
   resortOwnerProfile   ResortOwnerProfile?
   practitionerProfile  PractitionerProfile?
   marketplaceEnquiries MarketplaceEnquiry[] @relation("EnquiryUser")
@@ -2099,4 +2100,38 @@ model ResortChildrenEventDetails {
   guardianInstructions            String?     @db.Text
   createdAt                       DateTime    @default(now())
   updatedAt                       DateTime    @updatedAt
+}
+
+// ======================================================
+// MARKETPLACE EXPERIENCES: user/practitioner/resort owner stories
+// ======================================================
+model MarketplaceExperience {
+  id                  String   @id @default(uuid())
+  authorId            String
+  author              User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  authorName          String
+  authorPhotoUrl      String?
+  authorPhotoPathname String?
+  placeVisited        String
+  city                String
+  visitType           String   @default("DAY_VISIT")
+  reasonForVisit      String   @db.Text
+  timeSpent           String
+  currency            String   @default("INR")
+  amountSpent         Decimal? @db.Decimal(12, 2)
+  rating              Int?
+  title               String
+  body                String   @db.Text
+  // Maximum four images, as verified in the API.
+  photos              Json     @default("[]")
+  likedBy             String[] @default([])
+  // DRAFT / PUBLISHED
+  status              String   @default("DRAFT")
+  publishedAt         DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([status, publishedAt])
+  @@index([authorId, updatedAt])
+  @@index([city, publishedAt])
 }

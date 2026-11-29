@@ -91,6 +91,7 @@ import practitionerOnboardingRoutes
 
 import resortOwnerRoutes from "./routes/resortOwner.route";
 import resortPublicRoutes from "./routes/resortPublic.route";
+import experienceRoutes from "./routes/experience.route";
 
 
 // ======================================================
@@ -193,6 +194,8 @@ app.use(
 // ======================================================
 app.use("/api/resort-owner", resortOwnerRoutes);
 app.use("/api/resorts", resortPublicRoutes);
+// Member-created experience stories: USER, PRACTITIONER, RESORT_OWNER.
+app.use("/api/experiences", experienceRoutes);
 
 // ======================================================
 // PROFILE

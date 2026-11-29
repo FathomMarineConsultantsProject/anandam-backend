@@ -50,12 +50,37 @@ const own = async (req: Request) => {
   if (!row || row.authorId !== userId(req)) fail(404, "NOT_FOUND", "Experience not found in your account.");
   return row!;
 };
+// Classify common Experience database deployment failures without exposing secrets.
+// Vercel Runtime Logs will still contain the original exception for diagnosis.
+function classifyStorageError(error: any): {status: number; code: string; message: string} | null {
+  const code = String(error?.code || error?.body?.code || "");
+  const details = String(error?.message || "");
+  if (code === "P2021" || /P2021|relation \"MarketplaceExperience\" does not exist|table \"MarketplaceExperience\" does not exist/i.test(details)) {
+    return { status: 503, code: "EXPERIENCE_TABLE_MISSING", message: "Experience storage has not been set up on the backend database. Run the Experience table setup and redeploy." };
+  }
+  if (code === "P2022" || /P2022/i.test(details)) {
+    return { status: 503, code: "EXPERIENCE_SCHEMA_MISMATCH", message: "Experience database columns do not match the deployed Prisma schema. Check the Experience database setup." };
+  }
+  if (code === "P6005" || /P6005|UnknownJsonError/i.test(details)) {
+    return { status: 503, code: "EXPERIENCE_DATABASE_PROXY_ERROR", message: "The backend database service could not complete this query. Check Vercel backend logs and database connection settings." };
+  }
+  return null;
+}
 const wrap = (fn: (req: Request, res: Response) => Promise<void>) => async (req: Request, res: Response) => {
-  try { await fn(req, res); }
-  catch (e: any) {
+  try {
+    if (!(prisma as any).marketplaceExperience) {
+      fail(503, "EXPERIENCE_CLIENT_OUTDATED", "The deployed backend Prisma Client does not include the Experience model. Regenerate Prisma Client and redeploy.");
+    }
+    await fn(req, res);
+  } catch (e: any) {
     if (e instanceof ClientError) { res.status(e.status).json({ code: e.code, message: e.message }); return; }
-    console.error("Experience API error:", e);
-    res.status(500).json({ code: "EXPERIENCE_ERROR", message: "Unable to complete your experience request." });
+    console.error("Experience API error:", {
+      method: req.method, path: req.originalUrl, code: e?.code,
+      message: String(e?.message || e).slice(0, 3000), meta: e?.meta,
+    });
+    const known = classifyStorageError(e);
+    if (known) { res.status(known.status).json({ code: known.code, message: known.message }); return; }
+    res.status(500).json({ code: "EXPERIENCE_ERROR", message: "Unable to complete your experience request. Check the backend Experience API runtime logs." });
   }
 };
 const input = (data: Record<string, any>, required: boolean) => {
@@ -133,7 +158,8 @@ export const publishExperience = wrap(async (req, res) => {
   const previous = await own(req);
   input({ ...previous, amountSpent: previous.amountSpent?.toString() ?? null }, true);
   const images = photosOf(previous.photos);
-  if (images.length === 0) fail(422, "PHOTO_REQUIRED", "Upload at least one experience photo (up to four).");
+  // A gallery of 0-4 photos is valid; the requested feature is optional.
+  if (images.length > 4) fail(422, "PHOTO_LIMIT", "Maximum four experience photos.");
   const row = await prisma.marketplaceExperience.update({ where: { id: previous.id }, data: { status: STATUS_PUBLISHED, publishedAt: new Date() }, select: publicFields });
   res.json({ experience: view(row, userId(req)) });
 });

@@ -1,0 +1,2137 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  PRACTITIONER
+  RESORT_OWNER
+  SUPER_ADMIN
+}
+
+enum PractitionerApprovalStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum MarketplaceEnquiryStatus {
+  PENDING
+  TIME_PROPOSED
+  RESCHEDULE_REQUESTED
+  CONFIRMED
+  DECLINED
+  CLOSED
+}
+
+enum SessionProposalStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  SUPERSEDED
+}
+
+enum AppointmentStatus {
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum SessionProposalAuthor {
+  USER
+  PRACTITIONER
+}
+
+enum NotificationType {
+  NEW_ENQUIRY
+  ENQUIRY_ACCEPTED
+  ENQUIRY_DECLINED
+  NEW_TIME_PROPOSED
+  RESCHEDULE_REQUESTED
+  SESSION_CONFIRMED
+  PROPOSAL_DECLINED
+}
+
+// ======================================================
+// JOURNAL
+// ======================================================
+
+enum JournalEntryStatus {
+  DRAFT
+  SAVED
+}
+
+enum JournalEntryType {
+  TEMPLATE
+  CUSTOM
+}
+
+enum JournalCustomBlockType {
+  QUESTION
+  NOTE
+}
+
+enum TokenTransactionType {
+  CREDIT
+  DEBIT
+  REFUND
+  ADJUSTMENT
+}
+
+enum TokenTransactionSource {
+  ADMIN
+  FEATURE
+  REFUND
+  SYSTEM
+}
+
+enum PsychometricTestType {
+  MARITIME_HUMAN_PERFORMANCE
+  BIG_FIVE
+  PERSONALITY_16PF
+  MOTIVATION_VALUES
+  SENIOR_LEADERSHIP_PERSONALITY
+}
+
+enum PsychometricQuestionType {
+  MULTIPLE_CHOICE
+  LIKERT_5
+}
+
+enum PsychometricAttemptStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+  EXPIRED
+}
+
+enum PsychometricSectionCode {
+  PJS
+  PLA
+  SHF
+  S1
+  S2
+  S3
+}
+
+// USERS
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  role         UserRole @default(USER)
+
+  // Maritime details
+  rank          String?
+  vessel        String?
+  contractStart DateTime?
+  contractEnd   DateTime?
+  homeCountry   String?
+
+  tokenWallet       TokenWallet?
+  tokenTransactions TokenTransaction[]
+  siteAccessPass    SiteAccessPass?
+
+  // Contact details
+  contactNumber String?
+
+  // Emergency contact details
+  emergencyContactName         String?
+  emergencyContactRelationship String?
+  emergencyContactNumber       String?
+
+  // Profile avatar
+  // INITIALS = show user's initials
+  // AVATAR   = show one of the predefined avatars
+  avatarMode String  @default("INITIALS")
+  avatarId   String?
+
+  // Relationships
+  moodLogs                 MoodLog[]
+  habits                   Habit[]
+  dailyPlans               DailyPlan[]
+  plannerTemplates         DayTemplate[]
+  googleCalendarConnection GoogleCalendarConnection?
+  workHours                DailyWorkHours[]
+  workSessions             WorkSession[]
+  emergencies              EmergencyAlert[]
+  fitnessStats             DailyFitnessStat[]
+  workoutLogs              WorkoutLog[]
+  vrEquipment              VREquipment?
+  challenges               ChallengeProgress[]
+  refreshTokens            RefreshToken[]
+  passwordReset            PasswordReset?
+  notifications            Notification[]
+
+  socialConnections    SocialConnection[]
+  wellbeingSubmissions WellbeingSubmission[]
+  blogs                Blog[]
+
+  // Journal
+  journalEntries JournalEntry[]
+
+  // Psychometric assessments
+  psychometricAttempts PsychometricAttempt[]
+
+  psychometricDisclaimerAcknowledgements PsychometricDisclaimerAcknowledgement[]
+
+  // Marketplace
+  marketplaceExperiences MarketplaceExperience[]
+  resortOwnerProfile   ResortOwnerProfile?
+  practitionerProfile  PractitionerProfile?
+  marketplaceEnquiries MarketplaceEnquiry[] @relation("EnquiryUser")
+  appointmentsAsUser   Appointment[]        @relation("AppointmentUser")
+
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  FitnessWorkoutSession FitnessWorkoutSession[]
+}
+
+// MARKETPLACE
+model PractitionerProfile {
+  id String @id @default(uuid())
+
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Created automatically when a PRACTITIONER account is registered.
+  // A random suffix keeps this unique even when two people share a name.
+  slug String @unique
+
+  // All onboarding fields are intentionally optional while the profile is DRAFT.
+  practitionerType  String?
+  professionalTitle String?
+
+  shortBio String?
+  about    String?
+
+  // City / region / country text used by the marketplace profile.
+  location String?
+
+  // If the practitioner chooses a predefined Anandam avatar,
+  // User.avatarMode + User.avatarId are used instead of these fields.
+  profileImageUrl      String?
+  profileImagePathname String?
+
+  experienceYears Int?
+
+  languages String[] @default([])
+
+  // Kept for backwards compatibility with the existing marketplace code.
+  qualificationSummary String?
+
+  // Online presence - all optional.
+  websiteUrl   String?
+  instagramUrl String?
+  facebookUrl  String?
+  youtubeUrl   String?
+
+  // Session settings are optional while onboarding.
+  sessionDurationMinutes Int      @default(50)
+  sessionPrice           Decimal? @db.Decimal(10, 2)
+  currency               String   @default("INR")
+
+  acceptingNewClients Boolean @default(true)
+
+  approvalStatus PractitionerApprovalStatus @default(DRAFT)
+
+  // Never show a draft/unapproved practitioner in the USER marketplace.
+  isVisible Boolean @default(false)
+
+  approvedAt DateTime?
+
+  // Onboarding may be saved and resumed at any point.
+  onboardingStep      Int       @default(1)
+  onboardingCompleted Boolean   @default(false)
+  submittedAt         DateTime?
+
+  specialties    PractitionerSpecialty[]
+  qualifications PractitionerQualification[]
+  documents      PractitionerDocument[]
+
+  enquiries MarketplaceEnquiry[]
+
+  appointments Appointment[] @relation("AppointmentPractitioner")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([approvalStatus, isVisible])
+  @@index([practitionerType])
+}
+
+model PractitionerQualification {
+  id String @id @default(uuid())
+
+  practitionerId String
+  practitioner   PractitionerProfile @relation(fields: [practitionerId], references: [id], onDelete: Cascade)
+
+  qualificationName String?
+  institution       String?
+  year              Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([practitionerId])
+}
+
+model PractitionerDocument {
+  id String @id @default(uuid())
+
+  practitionerId String
+  practitioner   PractitionerProfile @relation(fields: [practitionerId], references: [id], onDelete: Cascade)
+
+  fileName     String
+  contentType  String
+  sizeBytes    Int
+  blobUrl      String
+  blobPathname String @unique
+
+  // CERTIFICATE / SUPPORTING_DOCUMENT / OTHER
+  documentType String @default("SUPPORTING_DOCUMENT")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([practitionerId, createdAt])
+}
+
+model Specialty {
+  id String @id @default(uuid())
+
+  slug String @unique
+
+  name String @unique
+
+  description String?
+
+  isActive Boolean @default(true)
+
+  practitioners PractitionerSpecialty[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model PractitionerSpecialty {
+  practitionerId String
+  specialtyId    String
+
+  practitioner PractitionerProfile @relation(fields: [practitionerId], references: [id], onDelete: Cascade)
+
+  specialty Specialty @relation(fields: [specialtyId], references: [id], onDelete: Cascade)
+
+  @@id([practitionerId, specialtyId])
+  @@index([specialtyId])
+}
+
+model MarketplaceEnquiry {
+  id String @id @default(uuid())
+
+  userId String
+  user   User   @relation("EnquiryUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  practitionerId String
+  practitioner   PractitionerProfile @relation(fields: [practitionerId], references: [id], onDelete: Restrict)
+
+  status MarketplaceEnquiryStatus @default(PENDING)
+
+  supportTopic String?
+
+  message String?
+
+  // ==========================================
+  // USER'S ORIGINAL REQUESTED SESSION
+  // ==========================================
+
+  requestedStart DateTime?
+  requestedEnd   DateTime?
+
+  timeZone String?
+
+  preferredLanguage String?
+
+  // Keep temporarily for backwards compatibility.
+  // We can remove these after FE has moved over.
+  preferredDays  String[] @default([])
+  preferredTimes String[] @default([])
+
+  declinedReason String?
+
+  closedAt DateTime?
+
+  proposals SessionProposal[]
+
+  appointment Appointment?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status, updatedAt])
+  @@index([practitionerId, status, updatedAt])
+}
+
+model SessionProposal {
+  id String @id @default(uuid())
+
+  enquiryId String
+  enquiry   MarketplaceEnquiry @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+
+  proposedStart DateTime
+
+  durationMinutes Int
+
+  timeZone String
+
+  sessionType String @default("VIDEO")
+
+  // Fee proposed for this specific session.
+  sessionFee Decimal? @db.Decimal(10, 2)
+  currency   String   @default("INR")
+
+  proposedBy SessionProposalAuthor @default(PRACTITIONER)
+
+  practitionerMessage String?
+
+  userResponseMessage String?
+
+  status SessionProposalStatus @default(PENDING)
+
+  respondedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enquiryId, status])
+  @@index([proposedStart])
+}
+
+model Appointment {
+  id String @id @default(uuid())
+
+  enquiryId String @unique
+
+  enquiry MarketplaceEnquiry @relation(fields: [enquiryId], references: [id], onDelete: Restrict)
+
+  userId String
+
+  user User @relation("AppointmentUser", fields: [userId], references: [id], onDelete: Restrict)
+
+  practitionerId String
+
+  practitioner PractitionerProfile @relation("AppointmentPractitioner", fields: [practitionerId], references: [id], onDelete: Restrict)
+
+  scheduledStart DateTime
+
+  scheduledEnd DateTime
+
+  timeZone String
+
+  sessionType String @default("VIDEO")
+
+  // Final fee agreed for this appointment.
+  sessionFee Decimal? @db.Decimal(10, 2)
+  currency   String   @default("INR")
+
+  status AppointmentStatus @default(CONFIRMED)
+
+  cancelledAt DateTime?
+
+  completedAt DateTime?
+
+  livekitRoomName      String?   @unique
+  callStartedAt        DateTime?
+  callEndedAt          DateTime?
+  userJoinedAt         DateTime?
+  practitionerJoinedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status, scheduledStart])
+  @@index([practitionerId, status, scheduledStart])
+}
+
+// MOOD AND WELLNESS
+model MoodLog {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // QUICK = dashboard mood-only check
+  // FULL  = complete 3-step wellbeing check-in
+  checkinType String @default("FULL")
+
+  // STEP 1 - Wellbeing
+  // All use 1-5
+  moodScore   Int?
+  energyLevel Int?
+  stressLevel Int?
+
+  // STEP 2 - Sleep & Workload
+  hoursOfSleep    Float?
+  currentWorkload String?
+
+  // Optional text from Step 2
+  additionalThoughts String?
+
+  // STEP 3 - Emotions & Notes
+  // Multiple feelings can be selected
+  feelings String[] @default([])
+
+  journalEntry String?
+
+  loggedAt DateTime @default(now())
+
+  @@index([userId, loggedAt])
+}
+
+// 3. PERFECT DAY & HABITS
+model Habit {
+  id     String @id @default(uuid())
+  userId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  title      String // e.g., "Daily Sea Safety Check"
+  category   String // e.g., "safety", "wellness", "professional"
+  targetDays Int    @default(21) // Days to build the habit
+
+  completions HabitCompletion[]
+
+  createdAt DateTime @default(now())
+}
+
+model HabitCompletion {
+  id      String @id @default(uuid())
+  habitId String
+
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  completedDate DateTime // The day it was checked off
+
+  @@unique([habitId, completedDate])
+}
+
+// ======================================================
+// DAY PLANNER
+// ======================================================
+
+model DailyPlan {
+  id     String @id @default(uuid())
+  userId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Stored as UTC midnight for the selected day
+  date DateTime
+
+  mainFocus String?
+
+  activities Activity[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId, date])
+}
+
+// ======================================================
+// DAILY ACTIVITY
+// ======================================================
+
+model Activity {
+  id          String @id @default(uuid())
+  dailyPlanId String
+
+  dailyPlan DailyPlan @relation(fields: [dailyPlanId], references: [id], onDelete: Cascade)
+
+  title    String
+  category String
+
+  startTime       DateTime
+  durationMinutes Int
+
+  note String?
+
+  isCompleted Boolean @default(false)
+
+  // MANUAL or TEMPLATE
+  source String @default("MANUAL")
+
+  // USER or SYSTEM when source = TEMPLATE
+  sourceTemplateId   String?
+  sourceTemplateType String?
+
+  // ====================================================
+  // ACTIVITY TIMEZONE
+  //
+  // Example:
+  // Asia/Kolkata
+  // Europe/London
+  //
+  // Important for Google Calendar because seafarers
+  // may operate in different timezones.
+  // ====================================================
+
+  timeZone String?
+
+  // ====================================================
+  // GOOGLE CALENDAR SYNC
+  // ====================================================
+
+  googleEventId    String?
+  googleCalendarId String?
+
+  // NOT_SYNCED
+  // NOT_CONNECTED
+  // SYNCED
+  // FAILED
+  googleSyncStatus String @default("NOT_SYNCED")
+
+  googleSyncError String?
+  googleSyncedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([dailyPlanId, startTime])
+  @@index([googleEventId])
+}
+
+// ======================================================
+// GOOGLE CALENDAR CONNECTION
+// ======================================================
+
+model GoogleCalendarConnection {
+  id     String @id @default(uuid())
+  userId String @unique
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Actual Google account connected through OAuth
+  googleEmail String?
+
+  // Normally "primary"
+  calendarId String @default("primary")
+
+  // Default timezone for this connection
+  // Example: Asia/Kolkata
+  timeZone String @default("UTC")
+
+  // NEVER store Google's refresh token as plain text.
+  // We encrypt it using GOOGLE_TOKEN_ENCRYPTION_KEY.
+  refreshTokenEncrypted String
+
+  scopes String[] @default([])
+
+  isActive Boolean @default(true)
+
+  // Google Calendar reminders
+  emailReminderMinutes Int @default(30)
+  popupReminderMinutes Int @default(10)
+
+  connectedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ======================================================
+// USER-CREATED DAY TEMPLATES
+// ======================================================
+
+model DayTemplate {
+  id     String @id @default(uuid())
+  userId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name     String
+  category String?
+
+  lastUsedAt DateTime?
+
+  activities DayTemplateActivity[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, updatedAt])
+}
+
+model DayTemplateActivity {
+  id         String @id @default(uuid())
+  templateId String
+
+  template DayTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  title    String
+  category String
+
+  // Minutes from midnight: 0 - 1439
+  startMinute Int
+
+  durationMinutes Int
+
+  note String?
+
+  order Int @default(0)
+
+  @@index([templateId, order])
+}
+
+// ======================================================
+// DAILY WORK / REST GRID
+// ======================================================
+
+model DailyWorkHours {
+  id     String @id @default(uuid())
+  userId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Stored as UTC midnight for the selected date
+  date DateTime
+
+  // Exactly 48 half-hour slots.
+  // Public values: WORK / REST / MEAL / UNRECORDED
+  // Internal override: MANUAL_UNRECORDED
+  statusBlocks String[] @default([])
+
+  // One comment for the whole day
+  commentOfDay String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId, date])
+}
+
+// ======================================================
+// WORK SESSION
+// ======================================================
+
+model WorkSession {
+  id     String @id @default(uuid())
+  userId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  shipLocation String
+
+  startedAt DateTime
+  endedAt   DateTime?
+
+  // LIVE or MANUAL
+  source String @default("LIVE")
+
+  // ACTIVE or COMPLETED
+  status String @default("ACTIVE")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, startedAt])
+  @@index([userId, status])
+}
+
+// 5. EMERGENCY HUB (From "Emergency Response Hub" UI)
+
+model EmergencyAlert {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  type   String // "Medical", "Mental Health", "Maritime", "Security"
+  status String @default("ACTIVE") // "ACTIVE", "RESOLVED"
+
+  triggeredAt DateTime  @default(now())
+  resolvedAt  DateTime?
+}
+
+// 6. FITNESS & VR GYM
+
+model DailyFitnessStat {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  date DateTime @default(now()) // The day these stats represent
+
+  // Daily Rings / Goals (From "Daily Activity" UI)
+  activeMinutes  Int @default(0)
+  steps          Int @default(0)
+  caloriesBurned Int @default(0)
+
+  // Health Metrics
+  heartRateBpm Int?
+  sleepHours   Float?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, date]) // Ensures only one stat record per user, per day
+}
+
+model WorkoutLog {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  name      String // e.g., "VR Ocean Gym", "Deck Strength Training"
+  category  String // "VR", "Cardio", "Yoga", "Strength"
+  intensity String // "low", "medium", "high"
+
+  durationMinutes Int
+  caloriesBurned  Int
+
+  completedAt DateTime @default(now())
+}
+
+model VREquipment {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id])
+
+  // Equipment Diagnostics
+  headsetBattery     Int    @default(100) // Percentage
+  controllersBattery Int    @default(100) // Percentage
+  trackingQuality    String @default("Excellent")
+  playAreaSize       String @default("3m x 2m")
+
+  lastCalibratedAt DateTime @default(now())
+}
+
+model ChallengeProgress {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  challengeName String // e.g., "Nautical November", "Sea Legs Challenge"
+  currentValue  Int // e.g., 15
+  targetValue   Int // e.g., 20
+  unit          String // e.g., "workouts", "sessions"
+
+  deadline    DateTime?
+  isCompleted Boolean   @default(false)
+
+  updatedAt DateTime @updatedAt
+}
+
+model RefreshToken {
+  id     String @id @default(uuid())
+  token  String @unique
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+}
+
+model PasswordReset {
+  id String @id @default(uuid())
+
+  // Only one active forgot-password flow per user
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // OTP is NEVER stored as plain text
+  otpHash String
+
+  // OTP validity
+  otpExpiresAt DateTime
+
+  // Number of wrong OTP attempts
+  otpAttempts Int @default(0)
+
+  // Used for "Resend Code in 00:xx"
+  resendAvailableAt DateTime
+
+  // Filled once OTP has been successfully verified
+  verifiedAt DateTime?
+
+  // Temporary token used by the final Create New Password screen
+  resetTokenHash      String?
+  resetTokenExpiresAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Add this relation inside your existing User model:
+// fitnessWorkoutSessions FitnessWorkoutSession[]
+
+model FitnessWorkout {
+  id   String @id @default(uuid())
+  slug String @unique
+
+  // GUIDED or VR
+  type String
+
+  title           String
+  category        String
+  difficulty      String
+  durationMinutes Int
+
+  shortDescription String
+  about            String
+
+  thumbnailUrl   String?
+  youtubeVideoId String?
+
+  benefits          String[] @default([])
+  beforeYouBegin    String[] @default([])
+  requiredEquipment String[] @default([])
+
+  vrLaunchUrl String?
+
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  sessions FitnessWorkoutSession[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([type, isActive, sortOrder])
+  @@index([category])
+  @@index([difficulty])
+}
+
+model FitnessWorkoutSession {
+  id String @id @default(uuid())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  workoutId String
+  workout   FitnessWorkout @relation(fields: [workoutId], references: [id], onDelete: Restrict)
+
+  // IN_PROGRESS / COMPLETED / ABANDONED
+  status String @default("IN_PROGRESS")
+
+  progressPercent Float @default(0)
+  positionSeconds Int   @default(0)
+
+  confirmedEquipment String[] @default([])
+
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status, updatedAt])
+  @@index([userId, completedAt])
+  @@index([workoutId])
+}
+
+model FitnessChallenge {
+  id String @id @default(uuid())
+
+  title       String
+  description String
+
+  // ALL_COMPLETIONS / GUIDED_COMPLETIONS / VR_COMPLETIONS
+  metric String
+
+  targetValue Int
+  unit        String @default("workouts")
+
+  // CALENDAR_MONTH for the current Figma flow
+  period String @default("CALENDAR_MONTH")
+
+  startDate DateTime?
+  endDate   DateTime?
+
+  // Frontend can map GOLD / GREEN / PURPLE to Figma colors
+  themeKey String?
+
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+// ======================================================
+// BREATHING BACKGROUND AUDIO
+// ======================================================
+
+model BreathingAudioTrack {
+  id   String @id @default(uuid())
+  slug String @unique
+
+  title       String
+  description String?
+
+  // YOUTUBE or AUDIO_URL
+  sourceType String
+
+  // For YouTube tracks
+  youtubeVideoId String?
+
+  // For actual MP3 / hosted audio later
+  audioUrl String?
+
+  thumbnailUrl String?
+
+  durationSeconds Int?
+
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+// ======================================================
+// SOCIAL ACCOUNT CONNECTIONS
+//
+// YOUTUBE / INSTAGRAM
+// ======================================================
+
+model SocialConnection {
+  id     String @id @default(uuid())
+  userId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // YOUTUBE / INSTAGRAM
+  provider String
+
+  // OAUTH / MANUAL
+  connectionType String @default("OAUTH")
+
+  // External account ID:
+  // YouTube Channel ID / Instagram User ID
+  providerAccountId String?
+
+  username    String?
+  displayName String?
+
+  profileUrl String?
+  avatarUrl  String?
+
+  // OAuth credentials.
+  // ALWAYS encrypted before storing.
+  accessTokenEncrypted  String?
+  refreshTokenEncrypted String?
+
+  tokenExpiresAt DateTime?
+
+  scopes String[] @default([])
+
+  isActive Boolean @default(true)
+
+  connectedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // One Instagram + one YouTube account per Anandam user.
+  @@unique([userId, provider])
+  @@index([userId, isActive])
+}
+
+model Blog {
+  id       String @id @default(uuid())
+  authorId String
+
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  title   String
+  excerpt String?
+
+  content Json
+
+  coverIllustrationKey String
+
+  visibility String @default("PRIVATE")
+
+  publicShareToken String? @unique
+
+  publishedAt DateTime @default(now())
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([authorId, updatedAt])
+  @@index([visibility, publishedAt])
+}
+
+// ======================================================
+// SLEEP AUDIO TRACKS
+// ======================================================
+
+model SleepAudioTrack {
+  id   String @id @default(uuid())
+  slug String @unique
+
+  title       String
+  description String?
+
+  // SLEEP_SOUND / SLEEP_STORY
+  category String @default("SLEEP_SOUND")
+
+  // YOUTUBE / AUDIO_URL
+  sourceType String @default("YOUTUBE")
+
+  youtubeVideoId String? @unique
+  sourceUrl      String?
+  audioUrl       String?
+
+  frequencyHz    Float?
+  frequencyLabel String?
+  brainwaveBand  String?
+
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+  @@index([category, isActive, sortOrder])
+  @@index([frequencyHz])
+}
+
+// ======================================================
+// WELLBEING QUESTIONNAIRES
+// ======================================================
+
+model WellbeingQuestionnaire {
+  id       String @id @default(uuid())
+  slug     String @unique
+  category String @default("WELLBEING")
+
+  // User can fill this questionnaire again after this many days.
+  refillIntervalDays Int @default(15)
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  versions    WellbeingQuestionnaireVersion[]
+  submissions WellbeingSubmission[]
+
+  @@index([category, isActive])
+}
+
+// ======================================================
+// QUESTIONNAIRE VERSION
+//
+// Published questionnaire versions should not be edited.
+// If questions change later, create version 2, version 3, etc.
+// ======================================================
+
+model WellbeingQuestionnaireVersion {
+  id              String @id @default(uuid())
+  questionnaireId String
+
+  questionnaire WellbeingQuestionnaire @relation(fields: [questionnaireId], references: [id], onDelete: Cascade)
+
+  version Int
+
+  title       String
+  subtitle    String?
+  description String?
+
+  // DRAFT / PUBLISHED / ARCHIVED
+  status String @default("DRAFT")
+
+  publishedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  questions   WellbeingQuestion[]
+  submissions WellbeingSubmission[]
+
+  @@unique([questionnaireId, version])
+  @@index([questionnaireId, status])
+}
+
+// ======================================================
+// QUESTIONS
+// ======================================================
+
+model WellbeingQuestion {
+  id                     String @id @default(uuid())
+  questionnaireVersionId String
+
+  questionnaireVersion WellbeingQuestionnaireVersion @relation(fields: [questionnaireVersionId], references: [id], onDelete: Cascade)
+
+  // Stable identifier across questionnaire versions.
+  // Example:
+  // sleep_quality
+  // feeling_lonely
+  // feeling_stressed
+  questionKey String
+
+  questionText String
+  helperText   String?
+
+  // SINGLE_CHOICE
+  // MULTI_CHOICE
+  // SCALE
+  // TEXT
+  // BOOLEAN
+  questionType String @default("SINGLE_CHOICE")
+
+  isRequired Boolean @default(true)
+  isActive   Boolean @default(true)
+
+  sortOrder Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  options WellbeingQuestionOption[]
+  answers WellbeingAnswer[]
+
+  @@unique([questionnaireVersionId, questionKey])
+  @@index([questionnaireVersionId, sortOrder])
+}
+
+// ======================================================
+// QUESTION OPTIONS
+//
+// There is deliberately NO right/wrong answer.
+// ======================================================
+
+model WellbeingQuestionOption {
+  id         String @id @default(uuid())
+  questionId String
+
+  question WellbeingQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  value String
+  label String
+
+  sortOrder Int
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  selectedInAnswers WellbeingAnswerOption[]
+
+  @@unique([questionId, value])
+  @@index([questionId, sortOrder])
+}
+
+// ======================================================
+// USER QUESTIONNAIRE SUBMISSION
+//
+// Every 15-day completion becomes a NEW record.
+// Old submissions are never overwritten.
+// ======================================================
+
+model WellbeingSubmission {
+  id String @id @default(uuid())
+
+  userId                 String
+  questionnaireId        String
+  questionnaireVersionId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  questionnaire WellbeingQuestionnaire @relation(fields: [questionnaireId], references: [id], onDelete: Restrict)
+
+  questionnaireVersion WellbeingQuestionnaireVersion @relation(fields: [questionnaireVersionId], references: [id], onDelete: Restrict)
+
+  submittedAt    DateTime @default(now())
+  nextEligibleAt DateTime
+
+  answers WellbeingAnswer[]
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, questionnaireId, submittedAt])
+  @@index([userId, nextEligibleAt])
+}
+
+// ======================================================
+// USER ANSWER
+// ======================================================
+
+model WellbeingAnswer {
+  id String @id @default(uuid())
+
+  submissionId String
+  questionId   String
+
+  submission WellbeingSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  question WellbeingQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  // Used for SCALE questions.
+  numericValue Float?
+
+  // Used for TEXT questions.
+  textValue String?
+
+  selectedOptions WellbeingAnswerOption[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([submissionId, questionId])
+  @@index([questionId])
+}
+
+// ======================================================
+// SELECTED ANSWER OPTIONS
+//
+// Works for both SINGLE_CHOICE and MULTI_CHOICE.
+// ======================================================
+
+model WellbeingAnswerOption {
+  id String @id @default(uuid())
+
+  answerId String
+  optionId String
+
+  answer WellbeingAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+
+  option WellbeingQuestionOption @relation(fields: [optionId], references: [id], onDelete: Restrict)
+
+  @@unique([answerId, optionId])
+  @@index([optionId])
+}
+
+model Notification {
+  id String @id @default(uuid())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type NotificationType
+
+  title String
+
+  message String
+
+  entityType String?
+
+  entityId String?
+
+  isRead Boolean @default(false)
+
+  readAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead, createdAt])
+}
+
+// ======================================================
+// JOURNAL
+// ======================================================
+
+model JournalTemplate {
+  id String @id @default(uuid())
+
+  slug String @unique
+
+  title       String
+  description String?
+  imageKey    String?
+
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  questions JournalTemplateQuestion[]
+  entries   JournalEntry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+}
+
+model JournalTemplateQuestion {
+  id String @id @default(uuid())
+
+  templateId String
+  template   JournalTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  questionKey  String
+  questionText String
+  helperText   String?
+
+  sortOrder Int
+
+  isRequired Boolean @default(false)
+  isActive   Boolean @default(true)
+
+  answers JournalAnswer[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([templateId, questionKey])
+  @@index([templateId, isActive, sortOrder])
+}
+
+model JournalEntry {
+  id String @id @default(uuid())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  templateId String?
+  template   JournalTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  type   JournalEntryType
+  status JournalEntryStatus @default(DRAFT)
+
+  title   String?
+  content String? @db.Text
+
+  entryDate DateTime @default(now())
+
+  templateTitleSnapshot       String?
+  templateDescriptionSnapshot String?
+
+  answers      JournalAnswer[]
+  customBlocks JournalCustomBlock[]
+
+  savedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status, entryDate])
+  @@index([userId, updatedAt])
+  @@index([templateId])
+}
+
+model JournalAnswer {
+  id String @id @default(uuid())
+
+  entryId String
+  entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  questionId String
+  question   JournalTemplateQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  questionTextSnapshot String
+  answer               String @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([entryId, questionId])
+  @@index([entryId])
+  @@index([questionId])
+}
+
+model JournalCustomBlock {
+  id String @id @default(uuid())
+
+  entryId String
+  entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  type JournalCustomBlockType
+
+  prompt  String?
+  content String  @db.Text
+
+  sortOrder Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([entryId, sortOrder])
+}
+
+model TokenWallet {
+  id     String @id @default(uuid())
+  userId String @unique
+
+  // Supports fractional tokens.
+  // Examples: 30, 1, 0.5, 0.083333.
+  balance Decimal @default(0) @db.Decimal(14, 6)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TokenTransaction {
+  id String @id @default(uuid())
+
+  userId String
+
+  type   TokenTransactionType
+  source TokenTransactionSource
+
+  // Keep full token precision in the ledger too.
+  amount        Decimal @db.Decimal(14, 6)
+  balanceBefore Decimal @db.Decimal(14, 6)
+  balanceAfter  Decimal @db.Decimal(14, 6)
+
+  featureKey  String?
+  referenceId String?
+  reason      String?
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([featureKey])
+  @@index([referenceId])
+}
+
+// ======================================================
+// ANANDAM TIME ACCESS
+// 1 token = 1 day by default.
+// The API can also activate fractional-token durations.
+// ======================================================
+
+model SiteAccessPass {
+  id String @id @default(uuid())
+
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tokensSpent Decimal @db.Decimal(14, 6)
+
+  startsAt DateTime
+  endsAt   DateTime
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([endsAt])
+}
+
+model PsychometricTest {
+  id String @id @default(uuid())
+
+  code String @unique
+
+  title       String
+  description String?
+
+  type PsychometricTestType @unique
+
+  firstAttemptFree Boolean @default(true)
+
+  // Used when firstAttemptFree = false.
+  firstAttemptTokenCost Int @default(0)
+
+  repeatTokenCost Int @default(0)
+
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sections  PsychometricSection[]
+  questions PsychometricQuestion[]
+  attempts  PsychometricAttempt[]
+
+  disclaimerAcknowledgements PsychometricDisclaimerAcknowledgement[]
+}
+
+model PsychometricSection {
+  id String @id @default(uuid())
+
+  testId String
+
+  code PsychometricSectionCode
+
+  title String
+
+  durationMinutes Int
+
+  questionsPerAttempt Int @default(20)
+
+  sortOrder Int
+
+  isLockedAfterSubmit Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  test PsychometricTest @relation(fields: [testId], references: [id], onDelete: Cascade)
+
+  questions PsychometricQuestion[]
+
+  attemptSections PsychometricAttemptSection[]
+
+  @@unique([testId, code])
+  @@index([testId, sortOrder])
+}
+
+model PsychometricQuestion {
+  id String @id @default(uuid())
+
+  testId String
+
+  sectionId String?
+
+  itemCode String? @unique
+
+  domain String?
+
+  competency String?
+
+  questionText String
+
+  questionType PsychometricQuestionType
+
+  optionA String?
+  optionB String?
+  optionC String?
+  optionD String?
+
+  correctOption String?
+
+  reverseScored Boolean @default(false)
+
+  traitKey String?
+
+  sortOrder Int @default(0)
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  test PsychometricTest @relation(fields: [testId], references: [id], onDelete: Cascade)
+
+  section PsychometricSection? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+
+  attemptQuestions PsychometricAttemptQuestion[]
+
+  @@index([testId])
+  @@index([sectionId])
+  @@index([domain])
+  @@index([traitKey])
+}
+
+model PsychometricAttempt {
+  id String @id @default(uuid())
+
+  userId String
+  testId String
+
+  attemptNumber Int
+
+  status PsychometricAttemptStatus @default(IN_PROGRESS)
+
+  tokenCost Int @default(0)
+
+  usedFreeAttempt Boolean @default(false)
+
+  startedAt DateTime @default(now())
+
+  completedAt DateTime?
+
+  score Int?
+
+  maxScore Int?
+
+  percentage Float?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  test PsychometricTest @relation(fields: [testId], references: [id], onDelete: Restrict)
+
+  sections PsychometricAttemptSection[]
+
+  questions PsychometricAttemptQuestion[]
+
+  disclaimerAcknowledgement PsychometricDisclaimerAcknowledgement?
+
+  @@unique([userId, testId, attemptNumber])
+  @@index([userId, testId])
+  @@index([status])
+}
+
+// ======================================================
+// PSYCHOMETRIC DISCLAIMER ACKNOWLEDGEMENT
+// ======================================================
+
+model PsychometricDisclaimerAcknowledgement {
+  id String @id @default(uuid())
+
+  userId    String
+  testId    String
+  attemptId String @unique
+
+  disclaimerVersion String @default("1.0")
+
+  presentedAt      DateTime?
+  canAcknowledgeAt DateTime?
+
+  accepted       Boolean   @default(false)
+  acknowledgedAt DateTime?
+
+  disclaimerTextSnapshot      String @db.Text
+  acknowledgementTextSnapshot String @db.Text
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  test PsychometricTest @relation(fields: [testId], references: [id], onDelete: Restrict)
+
+  attempt PsychometricAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, testId, acknowledgedAt])
+}
+
+model PsychometricAttemptSection {
+  id String @id @default(uuid())
+
+  attemptId String
+  sectionId String
+
+  startedAt DateTime?
+
+  expiresAt DateTime?
+
+  submittedAt DateTime?
+
+  lockedAt DateTime?
+
+  score    Int?
+  maxScore Int?
+
+  attempt PsychometricAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  section PsychometricSection @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, sectionId])
+}
+
+model PsychometricAttemptQuestion {
+  id String @id @default(uuid())
+
+  attemptId  String
+  questionId String
+
+  sectionCode PsychometricSectionCode?
+
+  questionOrder Int
+
+  selectedOption String?
+
+  likertValue Int?
+
+  answeredAt DateTime?
+
+  isCorrect Boolean?
+
+  pointsAwarded Int?
+
+  attempt PsychometricAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  question PsychometricQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId, questionOrder])
+}
+
+// ======================================================
+// RESORT / PROPERTY MARKETPLACE (SELF-SERVICE, NO APPROVAL)
+// ======================================================
+
+enum ResortPropertyStatus {
+  DRAFT
+  PUBLISHED
+  UNPUBLISHED
+}
+
+enum ResortImageKind {
+  PROFILE
+  COVER
+  PROPERTY
+  ROOM
+}
+
+model ResortOwnerProfile {
+  id         String           @id @default(uuid())
+  userId     String           @unique
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  properties ResortProperty[]
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+}
+
+model ResortProperty {
+  id                  String               @id @default(uuid())
+  ownerId             String
+  owner               ResortOwnerProfile   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  slug                String               @unique
+  status              ResortPropertyStatus @default(DRAFT)
+  onboardingStep      Int                  @default(1)
+  onboardingCompleted Boolean              @default(false)
+  publishedAt         DateTime?
+
+  name         String?
+  resortRating String?
+  websiteUrl   String?
+  propertyType String?
+  description  String? @db.Text
+
+  country       String?
+  addressLine1  String?
+  addressLine2  String?
+  city          String?
+  stateRegion   String?
+  postalCode    String?
+  googleMapsUrl String?
+
+  amenities         String[] @default([])
+  contactName       String?
+  enquiryEmail      String?
+  phoneNumber       String?
+  smokingPolicy     String?
+  petsPolicy        String?
+  alcoholPolicy     String?
+  additionalRules   String?  @db.Text
+  confirmedAccurate Boolean  @default(false)
+
+  images         ResortImage[]
+  rooms          ResortRoomType[]
+  roomUnits      ResortRoomUnit[]
+  events         ResortEvent[]
+  reservations   ResortReservation[]
+  roomBlocks     ResortRoomBlock[]
+  eventRoomHolds ResortEventRoomHold[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([ownerId, updatedAt])
+  @@index([status, publishedAt])
+  @@index([propertyType, city])
+}
+
+model ResortRoomType {
+  id               String                      @id @default(uuid())
+  propertyId       String
+  property         ResortProperty              @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  name             String
+  quantity         Int
+  maxAdults        Int
+  maxChildren      Int
+  features         String[]                    @default([])
+  includedMeals    String[]                    @default([])
+  currency         String                      @default("INR")
+  basePrice        Decimal?                    @db.Decimal(12, 2)
+  description      String?                     @db.Text
+  beds             ResortRoomBed[]
+  images           ResortImage[]
+  units            ResortRoomUnit[]
+  reservations     ResortReservation[]
+  eventAllocations ResortEventRoomAllocation[]
+  createdAt        DateTime                    @default(now())
+  updatedAt        DateTime                    @updatedAt
+
+  @@index([propertyId, createdAt])
+}
+
+model ResortRoomBed {
+  id         String         @id @default(uuid())
+  roomTypeId String
+  roomType   ResortRoomType @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  bedType    String
+  quantity   Int
+
+  @@unique([roomTypeId, bedType])
+}
+
+model ResortImage {
+  id          String          @id @default(uuid())
+  propertyId  String
+  property    ResortProperty  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  roomTypeId  String?
+  roomType    ResortRoomType? @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  kind        ResortImageKind
+  url         String
+  pathname    String          @unique
+  contentType String
+  sizeBytes   Int
+  sortOrder   Int             @default(0)
+  createdAt   DateTime        @default(now())
+
+  @@index([propertyId, kind, sortOrder])
+  @@index([roomTypeId, sortOrder])
+}
+
+// ======================================================
+// MY PROPERTY: INDIVIDUAL PHYSICAL ROOMS
+// Existing ResortRoomType.quantity and onboarding remain unchanged.
+// Room numbers can be added gradually to an existing room type.
+// ======================================================
+model ResortRoomUnit {
+  id           String                @id @default(uuid())
+  propertyId   String
+  property     ResortProperty        @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  roomTypeId   String
+  roomType     ResortRoomType        @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  number       String
+  reservations ResortReservation[]
+  blocks       ResortRoomBlock[]
+  eventHolds   ResortEventRoomHold[]
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  @@unique([propertyId, number])
+  @@index([roomTypeId])
+}
+
+enum ResortEventType {
+  EVENT
+  DAY_PROGRAMME
+  MULTI_DAY_RETREAT
+}
+
+enum ResortEventStatus {
+  DRAFT
+  PUBLISHED
+  UNPUBLISHED
+}
+
+enum ResortEventPricingType {
+  FREE
+  PER_PERSON
+  PER_PACKAGE
+}
+
+enum ResortEventImageKind {
+  COVER
+  GALLERY
+}
+
+model ResortEvent {
+  id                    String                      @id @default(uuid())
+  propertyId            String
+  property              ResortProperty              @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  status                ResortEventStatus           @default(DRAFT)
+  draftStep             Int                         @default(1)
+  listingType           ResortEventType?
+  name                  String?
+  shortDescription      String?                     @db.Text
+  venue                 String?
+  maxParticipants       Int?
+  minParticipants       Int?
+  ageRequirements       String?
+  experienceLevel       String?
+  pricingType           ResortEventPricingType?
+  currency              String                      @default("INR")
+  price                 Decimal?                    @db.Decimal(12, 2)
+  accommodationIncluded Boolean?
+  whatsIncluded         String?                     @db.Text
+  whatToBring           String?                     @db.Text
+  whatsNotIncluded      String?                     @db.Text
+  cancellationPolicy    String?                     @db.Text
+  publishedAt           DateTime?
+  occurrences           ResortEventOccurrence[]
+  allocations           ResortEventRoomAllocation[]
+  roomHolds             ResortEventRoomHold[]
+  images                ResortEventImage[]
+  childrenDetails       ResortChildrenEventDetails?
+  createdAt             DateTime                    @default(now())
+  updatedAt             DateTime                    @updatedAt
+
+  @@index([propertyId, status, createdAt])
+}
+
+model ResortEventOccurrence {
+  id        String                @id @default(uuid())
+  eventId   String
+  event     ResortEvent           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  startAt   DateTime
+  endAt     DateTime
+  timeZone  String
+  schedule  String                @db.Text
+  roomHolds ResortEventRoomHold[]
+  createdAt DateTime              @default(now())
+
+  @@index([eventId, startAt])
+}
+
+// Quantities selected in the Figma Pricing & accommodation step.
+model ResortEventRoomAllocation {
+  id         String         @id @default(uuid())
+  eventId    String
+  event      ResortEvent    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  roomTypeId String
+  roomType   ResortRoomType @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  quantity   Int
+
+  @@unique([eventId, roomTypeId])
+}
+
+// Upon publishing, particular room units are allocated for each occurrence.
+// Each hold blocks the room nights in the normal room calendar.
+model ResortEventRoomHold {
+  id               String                @id @default(uuid())
+  propertyId       String
+  property         ResortProperty        @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  eventId          String
+  event            ResortEvent           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  occurrenceId     String
+  occurrence       ResortEventOccurrence @relation(fields: [occurrenceId], references: [id], onDelete: Cascade)
+  roomUnitId       String
+  roomUnit         ResortRoomUnit        @relation(fields: [roomUnitId], references: [id], onDelete: Restrict)
+  startDate        DateTime              @db.Date
+  endDateExclusive DateTime              @db.Date
+  createdAt        DateTime              @default(now())
+
+  @@unique([occurrenceId, roomUnitId])
+  @@index([propertyId, startDate, endDateExclusive])
+  @@index([roomUnitId, startDate, endDateExclusive])
+}
+
+model ResortEventImage {
+  id          String               @id @default(uuid())
+  eventId     String
+  event       ResortEvent          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  kind        ResortEventImageKind
+  url         String
+  pathname    String               @unique
+  contentType String
+  sizeBytes   Int
+  sortOrder   Int                  @default(0)
+  createdAt   DateTime             @default(now())
+
+  @@index([eventId, kind, sortOrder])
+}
+
+enum ResortReservationStatus {
+  EXPECTED
+  IN_HOUSE
+  DEPARTED
+  CANCELLED
+  NO_SHOW
+}
+
+// A reservation represents one room for one stay, with checkout exclusive.
+// It can be unassigned until a physical room is chosen.
+model ResortReservation {
+  id                  String                  @id @default(uuid())
+  bookingReference    String                  @unique
+  propertyId          String
+  property            ResortProperty          @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  roomTypeId          String
+  roomType            ResortRoomType          @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  roomUnitId          String?
+  roomUnit            ResortRoomUnit?         @relation(fields: [roomUnitId], references: [id], onDelete: Restrict)
+  status              ResortReservationStatus @default(EXPECTED)
+  guestName           String
+  guestEmail          String?
+  guestPhone          String?
+  adults              Int
+  children            Int                     @default(0)
+  checkInDate         DateTime                @db.Date
+  checkOutDate        DateTime                @db.Date
+  expectedArrivalTime String?
+  specialRequests     String?                 @db.Text
+  checkedInAt         DateTime?
+  checkedOutAt        DateTime?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+
+  @@index([propertyId, status, checkInDate])
+  @@index([propertyId, checkOutDate])
+  @@index([roomTypeId, checkInDate, checkOutDate])
+  @@index([roomUnitId, checkInDate, checkOutDate])
+}
+
+// Maintenance / owner blocked dates; start inclusive, end exclusive.
+model ResortRoomBlock {
+  id               String         @id @default(uuid())
+  propertyId       String
+  property         ResortProperty @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  roomUnitId       String
+  roomUnit         ResortRoomUnit @relation(fields: [roomUnitId], references: [id], onDelete: Restrict)
+  startDate        DateTime       @db.Date
+  endDateExclusive DateTime       @db.Date
+  reason           String?
+  createdAt        DateTime       @default(now())
+
+  @@index([propertyId, startDate, endDateExclusive])
+  @@index([roomUnitId, startDate, endDateExclusive])
+}
+
+// Children's event fields are kept in a separate 1-to-1 table so existing
+// events and resort management tables are unchanged.
+model ResortChildrenEventDetails {
+  eventId                         String      @id
+  event                           ResortEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  ageGroups                       String[]    @default([])
+  minimumAge                      Int?
+  maximumAge                      Int?
+  guardianPolicy                  String?
+  maxAccompanyingAdultsPerChild   Int?
+  guardianParticipationIncluded   Boolean?
+  additionalAdultPrice            Decimal?    @db.Decimal(12, 2)
+  childrenPerPackage              Int?
+  guardianInstructions            String?     @db.Text
+  createdAt                       DateTime    @default(now())
+  updatedAt                       DateTime    @updatedAt
+}
+
+// ======================================================
+// MARKETPLACE EXPERIENCES: user/practitioner/resort owner stories
+// ======================================================
+model MarketplaceExperience {
+  id                  String   @id @default(uuid())
+  authorId            String
+  author              User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  authorName          String
+  authorPhotoUrl      String?
+  authorPhotoPathname String?
+  placeVisited        String
+  city                String
+  visitType           String   @default("DAY_VISIT")
+  reasonForVisit      String   @db.Text
+  timeSpent           String
+  currency            String   @default("INR")
+  amountSpent         Decimal? @db.Decimal(12, 2)
+  rating              Int?
+  title               String
+  body                String   @db.Text
+  // Maximum four images, as verified in the API.
+  photos              Json     @default("[]")
+  likedBy             String[] @default([])
+  // DRAFT / PUBLISHED
+  status              String   @default("DRAFT")
+  publishedAt         DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([status, publishedAt])
+  @@index([authorId, updatedAt])
+  @@index([city, publishedAt])
+}

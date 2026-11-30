@@ -52,6 +52,7 @@ enum SessionProposalAuthor {
 }
 
 enum NotificationType {
+  INVITATION_RECEIVED
   NEW_ENQUIRY
   ENQUIRY_ACCEPTED
   ENQUIRY_DECLINED
@@ -173,6 +174,8 @@ model User {
   passwordReset            PasswordReset?
   notifications            Notification[]
 
+  sentMarketplaceInvitations     MarketplaceInvitation[] @relation("InviteSender")
+  receivedMarketplaceInvitations MarketplaceInvitation[] @relation("InviteRecipient")
   socialConnections    SocialConnection[]
   wellbeingSubmissions WellbeingSubmission[]
   blogs                Blog[]
@@ -2134,4 +2137,33 @@ model MarketplaceExperience {
   @@index([status, publishedAt])
   @@index([authorId, updatedAt])
   @@index([city, publishedAt])
+}
+
+
+// Member-to-member invitation preparation. External mail/WhatsApp/SMS delivery is NOT confirmed by this record.
+model MarketplaceInvitation {
+  id              String   @id @default(uuid())
+  senderId        String
+  sender          User     @relation("InviteSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipientUserId String?
+  recipientUser   User?    @relation("InviteRecipient", fields: [recipientUserId], references: [id], onDelete: SetNull)
+  inviteToken     String   @unique
+  kind            String
+  channel         String
+  recipientName   String?
+  recipientEmail  String?
+  recipientPhone  String?
+  recipientCity   String?
+  specialty       String?
+  relationship    String?
+  tone            String
+  message         String   @db.Text
+  status          String   @default("PREPARED")
+  acceptedAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([senderId, createdAt])
+  @@index([recipientUserId, status])
+  @@index([recipientEmail, status])
 }

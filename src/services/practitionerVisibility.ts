@@ -140,12 +140,19 @@ export const toPublicPractitioner = (row: any) => ({
   experienceYears: row.experienceYears,
   languages: row.languages || [],
   qualificationSummary: row.qualificationSummary,
-  qualifications: (row.qualifications || []).map((item: any) => ({
-    id: item.id,
-    qualificationName: item.qualificationName,
-    institution: item.institution,
-    year: item.year,
-  })),
+  // Display strings: the currently deployed profile page renders each
+  // entry directly and crashes on objects.
+  qualifications: Array.from(
+    new Set<string>(
+      (row.qualifications || [])
+        .map((item: any) =>
+          [item.qualificationName, item.institution, item.year]
+            .filter(Boolean)
+            .join(", ")
+        )
+        .filter(Boolean)
+    )
+  ),
   websiteUrl: sanitizeExternalUrl(row.websiteUrl),
   instagramUrl: sanitizeExternalUrl(row.instagramUrl),
   facebookUrl: sanitizeExternalUrl(row.facebookUrl),

@@ -86,7 +86,8 @@ test('public mapper drops private data', () => {
   assert.ok(!JSON.stringify(result).includes('secret'));
   assert.equal(result.websiteUrl, null);
   assert.equal(result.user.avatarId, 'avatar-3');
-  assert.equal(result.qualifications[0].qualificationName, 'MSc');
+  // Plain strings, so older frontends can render them.
+  assert.deepEqual(result.qualifications, ['MSc, U, 2020']);
 });
 
 test('external links allow only web URLs', () => {

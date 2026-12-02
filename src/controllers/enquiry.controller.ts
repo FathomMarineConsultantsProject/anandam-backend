@@ -2,6 +2,12 @@ import { Response } from "express";
 import { PrismaClient } from "@prisma/client";
 import { AuthRequest } from "../middleware/auth.middleware";
 
+import {
+  bookablePractitionerWhere,
+  canEngage,
+  NOT_APPROVED_RESPONSE,
+} from "../services/practitionerVisibility";
+
 const prisma = new PrismaClient();
 
 
@@ -19,6 +25,25 @@ const cleanString = (
   const cleaned = value.trim();
 
   return cleaned || null;
+};
+
+
+const isPractitionerEngageable = async (
+  practitionerId: string
+): Promise<boolean> => {
+  const practitioner =
+    await prisma.practitionerProfile.findUnique({
+      where: { id: practitionerId },
+      select: {
+        approvalStatus: true,
+        user: { select: { role: true } },
+      },
+    });
+
+  return canEngage({
+    approvalStatus: practitioner?.approvalStatus,
+    role: practitioner?.user?.role,
+  });
 };
 
 
@@ -99,26 +124,11 @@ export const createEnquiry = async (
     const practitioner =
       await prisma.practitionerProfile.findFirst({
         where: {
+          ...bookablePractitionerWhere,
+
           id: String(
             practitionerId
           ),
-
-          approvalStatus:
-            "APPROVED",
-
-          onboardingCompleted:
-            true,
-
-          isVisible:
-            true,
-
-          acceptingNewClients:
-            true,
-
-          user: {
-            role:
-              "PRACTITIONER",
-          },
         },
 
         select: {
@@ -618,6 +628,11 @@ export const proposeAnotherTime = async (
     }
 
 
+    if (!(await isPractitionerEngageable(enquiry.practitionerId))) {
+      return res.status(409).json(NOT_APPROVED_RESPONSE);
+    }
+
+
     if (
       enquiry.status ===
       "DECLINED" ||
@@ -878,6 +893,11 @@ export const acceptProposal = async (
         message:
           "Enquiry not found",
       });
+    }
+
+
+    if (!(await isPractitionerEngageable(enquiry.practitionerId))) {
+      return res.status(409).json(NOT_APPROVED_RESPONSE);
     }
 
 

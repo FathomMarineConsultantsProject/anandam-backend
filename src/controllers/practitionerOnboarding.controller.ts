@@ -23,6 +23,12 @@ import {
 } from "crypto";
 
 
+import {
+  publicPractitionerSelect,
+  toPublicPractitioner,
+} from "../services/practitionerVisibility";
+
+
 const prisma =
   new PrismaClient();
 
@@ -267,11 +273,21 @@ const ensurePractitionerProfile =
   };
 
 
+const documentMetadataSelect = {
+  id: true,
+  fileName: true,
+  contentType: true,
+  sizeBytes: true,
+  documentType: true,
+  createdAt: true,
+};
+
+
 const getCompleteProfile =
   async (
     userId: string
   ) => {
-    return prisma
+    const profile = await prisma
       .practitionerProfile
       .findUnique({
         where: {
@@ -309,9 +325,22 @@ const getCompleteProfile =
               createdAt:
                 "desc",
             },
+            select:
+              documentMetadataSelect,
           },
         },
       });
+
+    if (!profile) {
+      return profile;
+    }
+
+    const {
+      reviewedById: _reviewedById,
+      ...ownerProfile
+    } = profile;
+
+    return ownerProfile;
   };
 
 
@@ -1806,7 +1835,14 @@ export const confirmPractitionerUpload =
         message:
           "Document uploaded",
 
-        document,
+        document: {
+          id: document.id,
+          fileName: document.fileName,
+          contentType: document.contentType,
+          sizeBytes: document.sizeBytes,
+          documentType: document.documentType,
+          createdAt: document.createdAt,
+        },
       });
 
     } catch (error) {
@@ -1829,6 +1865,43 @@ export const confirmPractitionerUpload =
             : errorMessage,
       });
     }
+  };
+
+
+// Callers must authorize access to the document first.
+export const createPrivateDocumentDownload =
+  async (
+    storeId: string,
+    pathname: string
+  ) => {
+    const validUntil =
+      Date.now() +
+      5 * 60 * 1000;
+
+    const signedToken =
+      await issueSignedToken({
+        storeId,
+        pathname,
+        operations: ["get"],
+        validUntil,
+      });
+
+    const { presignedUrl } =
+      await presignUrl(
+        signedToken,
+        {
+          access: "private",
+          operation: "get",
+          pathname,
+          validUntil,
+        }
+      );
+
+    return {
+      url: presignedUrl,
+      expiresAt:
+        new Date(validUntil).toISOString(),
+    };
   };
 
 
@@ -1896,57 +1969,12 @@ export const getPractitionerDocumentDownloadUrl =
       }
 
 
-      const validUntil =
-        Date.now() +
-        5 * 60 * 1000;
-
-
-      const signedToken =
-        await issueSignedToken({
+      return res.status(200).json(
+        await createPrivateDocumentDownload(
           storeId,
-
-          pathname:
-            document
-              .blobPathname,
-
-          operations: [
-            "get",
-          ],
-
-          validUntil,
-        });
-
-
-      const {
-        presignedUrl,
-      } =
-        await presignUrl(
-          signedToken,
-          {
-            access:
-              "private",
-
-            operation:
-              "get",
-
-            pathname:
-              document
-                .blobPathname,
-
-            validUntil,
-          }
-        );
-
-
-      return res.status(200).json({
-        url:
-          presignedUrl,
-
-        expiresAt:
-          new Date(
-            validUntil
-          ).toISOString(),
-      });
+          document.blobPathname
+        )
+      );
 
     } catch (error) {
       console.error(
@@ -2073,8 +2101,8 @@ export const deletePractitionerDocument =
 // Only User.fullName and User.email are mandatory.
 //
 // Submitting does NOT make the practitioner public.
-// It moves the profile to PENDING_REVIEW.
-// SUPER_ADMIN approval will be built later.
+// DRAFT / REJECTED move to PENDING_REVIEW.
+// Only SUPER_ADMIN moderation can approve.
 // ======================================================
 
 export const submitPractitionerOnboarding =
@@ -2148,32 +2176,67 @@ export const submitPractitionerOnboarding =
       }
 
 
-      await prisma
-        .practitionerProfile
-        .update({
-          where: {
-            id:
-              profile.id,
-          },
+      // Only DRAFT / REJECTED move to review. The status is part of
+      // the update condition so a concurrent moderation wins.
+      const submitted =
+        await prisma
+          .practitionerProfile
+          .updateMany({
+            where: {
+              id: profile.id,
+              approvalStatus: {
+                in: ["DRAFT", "REJECTED"],
+              },
+            },
 
-          data: {
-            onboardingStep:
-              4,
+            data: {
+              onboardingStep: 4,
+              onboardingCompleted: true,
+              approvalStatus: "PENDING_REVIEW",
+              submittedAt: new Date(),
+              rejectionReason: null,
 
-            onboardingCompleted:
-              true,
+              // SUPER_ADMIN decides when this becomes visible.
+              isVisible: false,
+            },
+          });
 
-            approvalStatus:
-              "PENDING_REVIEW",
 
-            submittedAt:
-              new Date(),
+      if (submitted.count === 0) {
+        const current =
+          await prisma
+            .practitionerProfile
+            .findUnique({
+              where: { id: profile.id },
+              select: {
+                approvalStatus: true,
+                onboardingCompleted: true,
+              },
+            });
 
-            // SUPER_ADMIN decides when this becomes visible.
-            isVisible:
-              false,
-          },
-        });
+
+        if (current?.approvalStatus === "SUSPENDED") {
+          return res.status(409).json({
+            code: "PROFILE_SUSPENDED",
+            message:
+              "Your profile is suspended and cannot be resubmitted",
+          });
+        }
+
+
+        // PENDING_REVIEW / APPROVED keep status and visibility.
+        if (current && !current.onboardingCompleted) {
+          await prisma
+            .practitionerProfile
+            .update({
+              where: { id: profile.id },
+              data: {
+                onboardingStep: 4,
+                onboardingCompleted: true,
+              },
+            });
+        }
+      }
 
 
       const practitioner =
@@ -2248,6 +2311,67 @@ export const submitPractitionerOnboarding =
       return res.status(500).json({
         message:
           "Unable to load specialties",
+      });
+    }
+  };
+
+
+// ======================================================
+// OWNER PREVIEW
+// The exact public data, available before approval.
+// Resolves from the session only; takes no ID.
+// ======================================================
+
+export const getPractitionerPreview =
+  async (
+    req: AuthRequest,
+    res: Response
+  ) => {
+    try {
+      const userId = req.user?.userId;
+
+      if (!userId) {
+        return res.status(401).json({
+          message: "Unauthorized",
+        });
+      }
+
+      await ensurePractitionerProfile(userId);
+
+      const row =
+        await prisma
+          .practitionerProfile
+          .findUnique({
+            where: { userId },
+            select: {
+              ...publicPractitionerSelect,
+              approvalStatus: true,
+              isVisible: true,
+              onboardingCompleted: true,
+            },
+          });
+
+      if (!row) {
+        return res.status(404).json({
+          message: "Practitioner profile not found",
+        });
+      }
+
+      return res.status(200).json({
+        practitioner: toPublicPractitioner(row),
+        approvalStatus: row.approvalStatus,
+        isVisible: row.isVisible,
+        isPubliclyVisible:
+          row.approvalStatus === "APPROVED" &&
+          row.isVisible &&
+          row.onboardingCompleted,
+      });
+
+    } catch (error) {
+      console.error("getPractitionerPreview:", error);
+
+      return res.status(500).json({
+        message: "Unable to load profile preview",
       });
     }
   };

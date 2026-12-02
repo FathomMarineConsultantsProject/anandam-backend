@@ -89,6 +89,9 @@ import practitionerRoutes
 import practitionerOnboardingRoutes
   from "./routes/practitionerOnboarding.route";
 
+import adminPractitionerRoutes from "./routes/adminPractitioner.route";
+import { requireRole } from "./middleware/role.middleware";
+import { UserRole } from "@prisma/client";
 import resortOwnerRoutes from "./routes/resortOwner.route";
 import resortPublicRoutes from "./routes/resortPublic.route";
 import experienceRoutes from "./routes/experience.route";
@@ -152,7 +155,7 @@ app.get(
       .status(200)
       .json({
         message:
-          "Welcome to the Anandam Seafarer App API!",
+          "Welcome to the Anandum Seafarer App API!",
 
         status:
           "Active",
@@ -452,6 +455,20 @@ app.use(
 app.use(
   "/api/practitioner-onboarding",
   practitionerOnboardingRoutes
+);
+
+
+// ------------------------------------------------------
+// PRACTITIONER MODERATION
+//
+// SUPER_ADMIN only.
+// ------------------------------------------------------
+
+app.use(
+  "/api/admin/practitioners",
+  authenticateToken,
+  requireRole(UserRole.SUPER_ADMIN),
+  adminPractitionerRoutes
 );
 
 

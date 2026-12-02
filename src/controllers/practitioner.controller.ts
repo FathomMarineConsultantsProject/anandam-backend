@@ -11,6 +11,12 @@ import {
 } from "../middleware/auth.middleware";
 
 
+import {
+  canEngage,
+  NOT_APPROVED_RESPONSE,
+} from "../services/practitionerVisibility";
+
+
 const prisma =
   new PrismaClient();
 
@@ -69,6 +75,9 @@ export const getMyPractitionerProfile = async (
               id: true,
               fullName: true,
               email: true,
+              homeCountry: true,
+              avatarMode: true,
+              avatarId: true,
             },
           },
 
@@ -90,8 +99,14 @@ export const getMyPractitionerProfile = async (
     }
 
 
+    const {
+      reviewedById: _reviewedById,
+      ...ownProfile
+    } = practitioner;
+
+
     return res.status(200).json({
-      practitioner,
+      practitioner: ownProfile,
     });
 
   } catch (error) {
@@ -393,6 +408,16 @@ export const acceptEnquiry = async (
         message:
           "Pending enquiry not found",
       });
+    }
+
+
+    if (
+      !canEngage({
+        approvalStatus: practitioner.approvalStatus,
+        role: "PRACTITIONER",
+      })
+    ) {
+      return res.status(409).json(NOT_APPROVED_RESPONSE);
     }
 
 
@@ -744,6 +769,16 @@ export const proposeSessionTime = async (
 
 
     if (
+      !canEngage({
+        approvalStatus: practitioner.approvalStatus,
+        role: "PRACTITIONER",
+      })
+    ) {
+      return res.status(409).json(NOT_APPROVED_RESPONSE);
+    }
+
+
+    if (
       enquiry.status ===
       "DECLINED" ||
       enquiry.status ===
@@ -978,6 +1013,16 @@ export const acceptUserProposal = async (
         message:
           "Enquiry not found",
       });
+    }
+
+
+    if (
+      !canEngage({
+        approvalStatus: practitioner.approvalStatus,
+        role: "PRACTITIONER",
+      })
+    ) {
+      return res.status(409).json(NOT_APPROVED_RESPONSE);
     }
 
 

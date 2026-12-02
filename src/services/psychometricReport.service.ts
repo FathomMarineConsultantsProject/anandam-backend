@@ -202,7 +202,7 @@ function getReportCopy(
         "Senior Leadership Personality Assessment",
 
       assessmentName:
-        "Anandam Senior Leadership Personality Test",
+        "Anandum Senior Leadership Personality Test",
 
       subtitle:
         "Review your responses across strategic judgement, leadership influence, crew dynamics, resilience, adaptability and integrity.",

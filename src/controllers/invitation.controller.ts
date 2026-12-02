@@ -38,7 +38,7 @@ const wrap = (handler: (req: Request, res: Response) => Promise<void>) => async 
 async function sender(req: Request) {
   const uid = currentId(req);
   const user = await prisma.user.findUnique({ where: { id: uid }, select: { id: true, email: true, fullName: true } });
-  if (!user) return bad(401, 'ACCOUNT_MISSING', 'Your Anandam account was not found.');
+  if (!user) return bad(401, 'ACCOUNT_MISSING', 'Your Anandum account was not found.');
   return user!;
 }
 async function memberForEmail(email: string, senderId: string) {
@@ -50,8 +50,8 @@ async function notifyMember(userId: string | null, invitationId: string, senderN
   await prisma.notification.create({ data: {
     userId,
     type: 'INVITATION_RECEIVED',
-    title: 'You have an Anandam invitation',
-    message: `${senderName} invited you to Anandam${kind === 'PRACTITIONER' ? ' as a practitioner or coach' : kind === 'RESORT' ? ' as a resort or host' : ''}. Open Marketplace → Invite to respond.`,
+    title: 'You have an Anandum invitation',
+    message: `${senderName} invited you to Anandum${kind === 'PRACTITIONER' ? ' as a practitioner or coach' : kind === 'RESORT' ? ' as a resort or host' : ''}. Open Marketplace → Invite to respond.`,
     entityType: 'INVITATION', entityId: invitationId,
   } });
 }
@@ -68,7 +68,7 @@ export const personalInvitationLink = wrap(async (req, res) => {
   if (!existing) {
     existing = await prisma.marketplaceInvitation.create({ data: {
       senderId: me.id, inviteToken: newToken(), kind: 'PERSONAL_LINK', channel: 'LINK',
-      tone: 'WARM', message: 'Join me on Anandam.', status: 'PREPARED'
+      tone: 'WARM', message: 'Join me on Anandum.', status: 'PREPARED'
     }, select: { inviteToken: true } });
   }
   res.json({ token: existing!.inviteToken, signupPath: `/signup?ref=${encodeURIComponent(existing!.inviteToken)}`, senderName: me.fullName });
@@ -122,7 +122,7 @@ export const prepareBulkInvitations = wrap(async (req, res) => {
   const token = link?.inviteToken || newToken();
   if (!link) await prisma.marketplaceInvitation.create({ data: {
     senderId: me.id, inviteToken: token, kind: 'PERSONAL_LINK', channel: 'LINK', tone: 'WARM',
-    message: 'Join me on Anandam.', status: 'PREPARED'
+    message: 'Join me on Anandum.', status: 'PREPARED'
   } });
   // Store individual audit records; no email is sent by Anandam. The shared referral link
   // lets one BCC compose contain all recipients without exposing their addresses to each other.
@@ -132,14 +132,14 @@ export const prepareBulkInvitations = wrap(async (req, res) => {
   const creations = emails.map((email, index) => ({
     id: cryptoToken(), senderId: me.id, recipientUserId: byEmail.get(email) || null, inviteToken: newToken(),
     kind: 'BULK', channel: 'EMAIL', recipientEmail: email, tone: 'WARM',
-    message: text(req.body?.message, 3000) || 'Join me on Anandam.', status: 'PREPARED',
+    message: text(req.body?.message, 3000) || 'Join me on Anandum.', status: 'PREPARED',
     createdAt: new Date(stamp + index), updatedAt: new Date(stamp + index)
   }));
   await prisma.marketplaceInvitation.createMany({ data: creations });
   const notifications = creations.filter(row => row.recipientUserId).map(row => ({
     id: cryptoToken(), userId: row.recipientUserId!, type: 'INVITATION_RECEIVED' as const,
-    title: 'You have an Anandam invitation',
-    message: `${me.fullName} invited you to Anandam. Open Marketplace → Invite to respond.`,
+    title: 'You have an Anandum invitation',
+    message: `${me.fullName} invited you to Anandum. Open Marketplace → Invite to respond.`,
     entityType: 'INVITATION', entityId: row.id
   }));
   if (notifications.length) {
@@ -176,7 +176,7 @@ export const acceptInvitation = wrap(async (req, res) => {
   await prisma.notification.updateMany({ where: { userId: me.id, entityType: 'INVITATION', entityId: id }, data: { isRead: true, readAt: new Date() } });
   try { await prisma.notification.create({ data: {
     userId: invitation.senderId, type: 'INVITATION_RECEIVED', title: 'Your invitation was accepted',
-    message: `${me.fullName} accepted your Anandam invitation.`, entityType: 'INVITATION', entityId: id
+    message: `${me.fullName} accepted your Anandum invitation.`, entityType: 'INVITATION', entityId: id
   } }); } catch (e) { console.error('Invitation accept notification failed:', e); }
   res.json({ id, status: 'ACCEPTED' });
 });

@@ -106,7 +106,7 @@ export async function getMySiteAccess(
           "SITE_ACCESS_LOAD_FAILED",
 
         message:
-          "Unable to load Anandam access information.",
+          "Unable to load Anandum access information.",
       });
   }
 }
@@ -171,7 +171,7 @@ export async function activateMySiteAccess(
           access.accessType ===
           "ROLE_BYPASS"
             ? "Your account has unrestricted access."
-            : "Anandam access activated successfully.",
+            : "Anandum access activated successfully.",
 
         access,
       });
@@ -218,7 +218,7 @@ export async function activateMySiteAccess(
           "SITE_ACCESS_ACTIVATION_FAILED",
 
         message:
-          "Unable to activate Anandam access.",
+          "Unable to activate Anandum access.",
       });
   }
 }

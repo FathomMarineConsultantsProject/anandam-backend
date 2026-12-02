@@ -618,7 +618,7 @@ export async function activateSiteAccess(
                 pass.id,
 
               reason:
-                `Activated/extended Anandam access by ${cleanNumber(durationDays)} day(s).`,
+                `Activated/extended Anandum access by ${cleanNumber(durationDays)} day(s).`,
             }
           );
         },

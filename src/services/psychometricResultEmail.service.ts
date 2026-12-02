@@ -114,7 +114,7 @@ export async function sendCompletedPsychometricResultEmail(
 
   const participantName =
     attempt.user.fullName?.trim() ||
-    "Anandam Participant";
+    "Anandum Participant";
 
 
   const participantEmail =

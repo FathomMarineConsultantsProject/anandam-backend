@@ -206,6 +206,8 @@ export const updateProfile = async (
 
         createdAt: true,
         updatedAt: true,
+
+        role: true,
       },
     });
 
@@ -289,6 +291,12 @@ export const getMyProfile = async (
 
           createdAt: true,
           updatedAt: true,
+
+          role: true,
+
+          practitionerProfile: {
+            select: { profileImageUrl: true },
+          },
         },
       });
 
@@ -298,9 +306,18 @@ export const getMyProfile = async (
       });
     }
 
+    const { practitionerProfile, ...data } = userProfile;
+
+    // The header shows a practitioner's uploaded photo.
+    const profileImage =
+      data.role === "PRACTITIONER" &&
+      data.avatarMode !== "AVATAR"
+        ? practitionerProfile?.profileImageUrl || null
+        : null;
+
     return res.status(200).json({
       status: "success",
-      data: userProfile,
+      data: profileImage ? { ...data, profileImage } : data,
     });
 
   } catch (error) {

@@ -1,7 +1,41 @@
 import { Request, Response } from "express";
 import { PrismaClient } from "@prisma/client";
+import {
+  bookablePractitionerWhere,
+  publicPractitionerSelect,
+  publicPractitionerWhere,
+  toPublicPractitioner,
+} from "../services/practitionerVisibility";
 
 const prisma = new PrismaClient();
+
+
+const textMatches = (query: string): any[] => {
+  const contains = {
+    contains: query,
+    mode: "insensitive" as const,
+  };
+
+  return [
+    { user: { fullName: contains } },
+    { practitionerType: contains },
+    { professionalTitle: contains },
+    { shortBio: contains },
+    { about: contains },
+    { location: contains },
+    { specialties: { some: { specialty: { name: contains } } } },
+  ];
+};
+
+
+const uniqueSorted = (values: (string | null)[]): string[] =>
+  Array.from(
+    new Set(
+      values
+        .map((value) => (value || "").trim())
+        .filter(Boolean)
+    )
+  ).sort((a, b) => a.localeCompare(b));
 
 
 // ======================================================
@@ -15,6 +49,8 @@ export const getPractitioners = async (
   try {
     const {
       search,
+      keywords,
+      location,
       type,
       specialty,
       language,
@@ -25,26 +61,16 @@ export const getPractitioners = async (
     } = req.query;
 
     const pageNumber =
-      Math.max(Number(page) || 1, 1);
+      Math.max(Math.floor(Number(page)) || 1, 1);
 
     const pageSize =
       Math.min(
-        Math.max(Number(limit) || 12, 1),
+        Math.max(Math.floor(Number(limit)) || 12, 1),
         50
       );
 
     const where: any = {
-      approvalStatus: "APPROVED",
-
-      isVisible: true,
-
-      onboardingCompleted: true,
-
-      acceptingNewClients: true,
-
-      user: {
-        role: "PRACTITIONER",
-      },
+      ...bookablePractitionerWhere,
     };
 
     if (type) {
@@ -55,6 +81,16 @@ export const getPractitioners = async (
     if (language) {
       where.languages = {
         has: String(language),
+      };
+    }
+
+    const locationQuery =
+      String(location || "").trim().slice(0, 100);
+
+    if (locationQuery) {
+      where.location = {
+        contains: locationQuery,
+        mode: "insensitive",
       };
     }
 
@@ -83,54 +119,39 @@ export const getPractitioners = async (
       };
     }
 
-    if (search) {
-      const query =
-        String(search).trim();
+    // search AND (any keyword): separate entries in AND.
+    const textFilters: any[] = [];
 
-      if (query) {
-        where.OR = [
-          {
-            user: {
-              fullName: {
-                contains: query,
-                mode: "insensitive",
-              },
-            },
-          },
+    const searchQuery =
+      String(search || "").trim().slice(0, 100);
 
-          {
-            professionalTitle: {
-              contains: query,
-              mode: "insensitive",
-            },
-          },
+    if (searchQuery) {
+      textFilters.push({
+        OR: textMatches(searchQuery),
+      });
+    }
 
-          {
-            shortBio: {
-              contains: query,
-              mode: "insensitive",
-            },
-          },
+    const keywordList =
+      String(keywords || "")
+        .split(",")
+        .map((item) => item.trim().slice(0, 40))
+        .filter(Boolean)
+        .slice(0, 20);
 
-          {
-            specialties: {
-              some: {
-                specialty: {
-                  name: {
-                    contains: query,
-                    mode: "insensitive",
-                  },
-                },
-              },
-            },
-          },
-        ];
-      }
+    if (keywordList.length) {
+      textFilters.push({
+        OR: keywordList.flatMap(textMatches),
+      });
+    }
+
+    if (textFilters.length) {
+      where.AND = textFilters;
     }
 
     const [
       practitioners,
       total,
+      facetRows,
     ] = await Promise.all([
       prisma.practitionerProfile.findMany({
         where,
@@ -141,60 +162,31 @@ export const getPractitioners = async (
 
         take: pageSize,
 
-        orderBy: {
-          createdAt: "desc",
-        },
+        orderBy: [
+          { createdAt: "desc" },
+          { id: "desc" },
+        ],
 
-        select: {
-          id: true,
-          slug: true,
-
-          practitionerType: true,
-          professionalTitle: true,
-
-          shortBio: true,
-          about: true,
-
-          location: true,
-
-          profileImageUrl: true,
-
-          experienceYears: true,
-          languages: true,
-
-          sessionDurationMinutes: true,
-          sessionPrice: true,
-          currency: true,
-
-          acceptingNewClients: true,
-
-          user: {
-            select: {
-              fullName: true,
-            },
-          },
-
-          specialties: {
-            select: {
-              specialty: {
-                select: {
-                  id: true,
-                  slug: true,
-                  name: true,
-                },
-              },
-            },
-          },
-        },
+        select: publicPractitionerSelect,
       }),
 
       prisma.practitionerProfile.count({
         where,
       }),
+
+      prisma.practitionerProfile.findMany({
+        where: bookablePractitionerWhere,
+
+        select: {
+          languages: true,
+          location: true,
+        },
+      }),
     ]);
 
     return res.status(200).json({
-      practitioners,
+      practitioners:
+        practitioners.map(toPublicPractitioner),
 
       pagination: {
         page: pageNumber,
@@ -203,6 +195,17 @@ export const getPractitioners = async (
         totalPages:
           Math.ceil(
             total / pageSize
+          ),
+      },
+
+      facets: {
+        languages:
+          uniqueSorted(
+            facetRows.flatMap((row) => row.languages)
+          ),
+        locations:
+          uniqueSorted(
+            facetRows.map((row) => row.location)
           ),
       },
     });
@@ -235,61 +238,11 @@ export const getPractitionerBySlug = async (
     const practitioner =
       await prisma.practitionerProfile.findFirst({
         where: {
+          ...publicPractitionerWhere,
           slug,
-
-          approvalStatus: "APPROVED",
-
-          isVisible: true,
-
-          onboardingCompleted: true,
-
-          user: {
-            role: "PRACTITIONER",
-          },
         },
 
-        select: {
-          id: true,
-          slug: true,
-
-          practitionerType: true,
-          professionalTitle: true,
-
-          shortBio: true,
-          about: true,
-
-          location: true,
-
-          profileImageUrl: true,
-
-          experienceYears: true,
-          languages: true,
-
-          sessionDurationMinutes: true,
-          sessionPrice: true,
-          currency: true,
-
-          acceptingNewClients: true,
-
-          user: {
-            select: {
-              fullName: true,
-            },
-          },
-
-          specialties: {
-            select: {
-              specialty: {
-                select: {
-                  id: true,
-                  slug: true,
-                  name: true,
-                  description: true,
-                },
-              },
-            },
-          },
-        },
+        select: publicPractitionerSelect,
       });
 
     if (!practitioner) {
@@ -300,7 +253,8 @@ export const getPractitionerBySlug = async (
     }
 
     return res.status(200).json({
-      practitioner,
+      practitioner:
+        toPublicPractitioner(practitioner),
     });
 
   } catch (error) {

@@ -84,7 +84,7 @@ export const sendPasswordResetEmail = async (
     const info = await transporter.sendMail({
       from: process.env.SMTP_FROM,
       to: email,
-      subject: "Your Anandam Password Reset Code",
+      subject: "Your Anandum Password Reset Code",
 
       html: `
         <div
@@ -108,7 +108,7 @@ export const sendPasswordResetEmail = async (
           </h2>
 
           <p>
-            We received a request to reset your Anandam password.
+            We received a request to reset your Anandum password.
           </p>
 
           <p>
@@ -150,7 +150,7 @@ export const sendPasswordResetEmail = async (
               color: #8897AD;
             "
           >
-            Anandam by Fathom
+            Anandum by Fathom
           </p>
         </div>
       `,
@@ -202,11 +202,11 @@ export async function sendPsychometricResultEmail({
 
 
   const subject =
-    `Anandam Assessment Completed - ${assessmentTitle} - ${participantName}`;
+    `Anandum Assessment Completed - ${assessmentTitle} - ${participantName}`;
 
 
   const text = [
-    "A psychometric assessment has been completed in Anandam.",
+    "A psychometric assessment has been completed in Anandum.",
     "",
     `Participant: ${participantName}`,
     `Email: ${participantEmail}`,
@@ -230,7 +230,7 @@ export async function sendPsychometricResultEmail({
       "
     >
       <p style="margin: 0 0 24px; line-height: 1.6;">
-        A psychometric assessment has been completed in Anandam.
+        A psychometric assessment has been completed in Anandum.
       </p>
 
       <table

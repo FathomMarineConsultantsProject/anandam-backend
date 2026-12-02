@@ -24,6 +24,7 @@ import {
   deletePractitionerDocument,
   submitPractitionerOnboarding,
   getPractitionerOnboardingSpecialties,
+  getPractitionerPreview,
 } from "../controllers/practitionerOnboarding.controller";
 
 
@@ -144,6 +145,11 @@ router.delete(
 router.post(
   "/submit",
   submitPractitionerOnboarding
+);
+
+router.get(
+  "/preview",
+  getPractitionerPreview
 );
 
 router.get(

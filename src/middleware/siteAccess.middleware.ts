@@ -57,7 +57,7 @@ async function sendSiteAccessRequired(
         "SITE_ACCESS_REQUIRED",
 
       message:
-        `You need ${access.tokenCost} tokens to unlock Anandam for ${access.durationDays} days.`,
+        `You need ${access.tokenCost} tokens to unlock Anandum for ${access.durationDays} days.`,
 
       access,
     });
@@ -126,7 +126,7 @@ export async function requireSiteAccess(
           "SITE_ACCESS_CHECK_FAILED",
 
         message:
-          "Unable to verify Anandam access.",
+          "Unable to verify Anandum access.",
       });
   }
 }

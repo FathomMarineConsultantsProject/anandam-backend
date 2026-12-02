@@ -192,7 +192,7 @@ const buildGoogleEvent = (
 
         `Category: ${activity.category}`,
 
-        "Created from Anandam Day Planner",
+        "Created from Anandum Day Planner",
       ]
         .filter(Boolean)
         .join("\n\n"),

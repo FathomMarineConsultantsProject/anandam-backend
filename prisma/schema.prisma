@@ -253,6 +253,11 @@ model PractitionerProfile {
 
   approvedAt DateTime?
 
+  // Set only by SUPER_ADMIN moderation.
+  rejectionReason String?   @db.Text
+  reviewedAt      DateTime?
+  reviewedById    String?
+
   // Onboarding may be saved and resumed at any point.
   onboardingStep      Int       @default(1)
   onboardingCompleted Boolean   @default(false)

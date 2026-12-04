@@ -60,6 +60,8 @@ enum NotificationType {
   RESCHEDULE_REQUESTED
   SESSION_CONFIRMED
   PROPOSAL_DECLINED
+  NEW_MESSAGE
+  SESSION_PAYMENT
 }
 
 // ======================================================
@@ -198,6 +200,10 @@ model User {
   createdAt             DateTime                @default(now())
   updatedAt             DateTime                @updatedAt
   FitnessWorkoutSession FitnessWorkoutSession[]
+
+  sessionMessages      SessionMessage[]
+  paymentsMade         MarketplacePayment[]        @relation("PaymentPayer")
+  paymentsEarned       MarketplacePayment[]        @relation("PaymentProvider")
 }
 
 // MARKETPLACE
@@ -388,6 +394,9 @@ model MarketplaceEnquiry {
 
   @@index([userId, status, updatedAt])
   @@index([practitionerId, status, updatedAt])
+
+  freeIntro Boolean          @default(false)
+  messages  SessionMessage[]
 }
 
 model SessionProposal {
@@ -469,6 +478,11 @@ model Appointment {
 
   @@index([userId, status, scheduledStart])
   @@index([practitionerId, status, scheduledStart])
+
+  isFreeIntro     Boolean             @default(false)
+  paymentRequired Boolean             @default(false)
+  tokenPrice      Decimal?            @db.Decimal(14, 6)
+  payment         MarketplacePayment?
 }
 
 // MOOD AND WELLNESS
@@ -2171,4 +2185,56 @@ model MarketplaceInvitation {
   @@index([senderId, createdAt])
   @@index([recipientUserId, status])
   @@index([recipientEmail, status])
+}
+
+enum MarketplacePaymentStatus {
+  HELD
+  RELEASED
+  REFUNDED
+}
+
+model PlatformSetting {
+  id                 String   @id @default("default")
+  platformFeePercent Decimal  @default(0) @db.Decimal(5, 2)
+  freeIntroEnabled   Boolean  @default(true)
+  freeIntroScope     String   @default("ACCOUNT")
+  updatedById        String?
+  updatedAt          DateTime @updatedAt
+}
+
+model SessionMessage {
+  id        String             @id @default(uuid())
+  enquiryId String
+  enquiry   MarketplaceEnquiry @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User               @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  body      String             @db.Text
+  readAt    DateTime?
+  createdAt DateTime           @default(now())
+
+  @@index([enquiryId, createdAt])
+  @@index([enquiryId, senderId, readAt])
+}
+
+model MarketplacePayment {
+  id             String                   @id @default(uuid())
+  status         MarketplacePaymentStatus @default(HELD)
+  appointmentId  String                   @unique
+  appointment    Appointment              @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  payerId        String
+  payer          User                     @relation("PaymentPayer", fields: [payerId], references: [id], onDelete: Restrict)
+  providerUserId String
+  providerUser   User                     @relation("PaymentProvider", fields: [providerUserId], references: [id], onDelete: Restrict)
+  amount         Decimal                  @db.Decimal(14, 6)
+  feePercent     Decimal                  @db.Decimal(5, 2)
+  platformAmount Decimal                  @db.Decimal(14, 6)
+  providerAmount Decimal                  @db.Decimal(14, 6)
+  releasedAt     DateTime?
+  refundedAt     DateTime?
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+
+  @@index([status, createdAt])
+  @@index([payerId, createdAt])
+  @@index([providerUserId, createdAt])
 }

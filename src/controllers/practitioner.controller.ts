@@ -15,6 +15,8 @@ import {
   canEngage,
   NOT_APPROVED_RESPONSE,
 } from "../services/practitionerVisibility";
+import { FREE_INTRO_MINUTES, applyBookingTerms } from "../services/platform.service";
+import { sealField } from "../utils/messageCrypto";
 
 
 const prisma =
@@ -541,7 +543,7 @@ export const acceptEnquiry = async (
           });
 
 
-          return createdAppointment;
+          return applyBookingTerms(tx, createdAppointment.id);
         }
       );
 
@@ -841,7 +843,7 @@ export const proposeSessionTime = async (
                   start,
 
                 durationMinutes:
-                  duration,
+                  enquiry.freeIntro ? FREE_INTRO_MINUTES : duration,
 
                 timeZone:
                   String(
@@ -853,6 +855,7 @@ export const proposeSessionTime = async (
                     sessionType
                   ),
                 sessionFee:
+                  enquiry.freeIntro ? 0 :
                   normalizedFee === null ||
                     normalizedFee === undefined
                     ? null
@@ -865,9 +868,7 @@ export const proposeSessionTime = async (
                   "PRACTITIONER",
 
                 practitionerMessage:
-                  cleanString(
-                    message
-                  ),
+                  sealField(cleanString(message)),
 
                 status:
                   "PENDING",
@@ -1238,7 +1239,7 @@ export const acceptUserProposal = async (
           });
 
 
-          return savedAppointment;
+          return applyBookingTerms(tx, savedAppointment.id);
         }
       );
 
@@ -1386,9 +1387,7 @@ export const declineUserProposal = async (
                   "DECLINED",
 
                 practitionerMessage:
-                  cleanString(
-                    reason
-                  ),
+                  sealField(cleanString(reason)),
 
                 respondedAt:
                   new Date(),
@@ -1417,9 +1416,7 @@ export const declineUserProposal = async (
                       "DECLINED",
 
                     declinedReason:
-                      cleanString(
-                        reason
-                      ),
+                      sealField(cleanString(reason)),
 
                     closedAt:
                       new Date(),
@@ -1615,9 +1612,7 @@ export const declineEnquiry = async (
                   "DECLINED",
 
                 declinedReason:
-                  cleanString(
-                    reason
-                  ),
+                  sealField(cleanString(reason)),
 
                 closedAt:
                   new Date(),

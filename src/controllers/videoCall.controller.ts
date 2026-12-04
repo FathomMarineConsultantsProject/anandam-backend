@@ -17,6 +17,12 @@ import {
   getLiveKitRoomParticipantCount,
   getLiveKitUrl,
 } from "../services/livekit.service";
+import {
+  JOIN_EARLY_MINUTES,
+  JOIN_LATE_MINUTES,
+  releasePayment,
+  serializable,
+} from "../services/platform.service";
 
 
 const prisma =
@@ -27,11 +33,7 @@ const prisma =
 // JOIN WINDOW
 // ======================================================
 
-const JOIN_EARLY_MINUTES =
-  10;
 
-const JOIN_LATE_MINUTES =
-  15;
 
 
 // ======================================================
@@ -178,6 +180,17 @@ export const createVideoCallToken = async (
         message:
           "Only confirmed appointments can be joined",
       });
+    }
+
+
+    if (appointment.paymentRequired) {
+      const payment = await prisma.marketplacePayment.findUnique({ where: { appointmentId: appointment.id } });
+      if (!payment || payment.status === "REFUNDED") {
+        return res.status(402).json({
+          code: "SESSION_PAYMENT_REQUIRED",
+          message: participantRole === "USER" ? "Pay for this session before joining." : "This session has not been paid for yet.",
+        });
+      }
     }
 
 
@@ -906,7 +919,8 @@ export const endVideoCall = async (
 
 
     const updatedAppointment =
-      await prisma.appointment.update({
+      await serializable(async (tx) => {
+        const completed = await tx.appointment.update({
         where: {
           id:
             appointment.id,
@@ -925,6 +939,12 @@ export const endVideoCall = async (
           status:
             "COMPLETED",
         },
+        });
+        if (completed.userJoinedAt && completed.practitionerJoinedAt) {
+          const payment = await tx.marketplacePayment.findUnique({ where: { appointmentId: completed.id } });
+          if (payment) await releasePayment(tx, payment.id);
+        }
+        return completed;
       });
 
 

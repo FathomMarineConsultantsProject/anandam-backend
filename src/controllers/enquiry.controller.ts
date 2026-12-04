@@ -7,6 +7,14 @@ import {
   canEngage,
   NOT_APPROVED_RESPONSE,
 } from "../services/practitionerVisibility";
+import {
+  FREE_INTRO_MINUTES,
+  applyBookingTerms,
+  getPlatformSettings,
+  hasUsedFreeIntro,
+  serializable,
+} from "../services/platform.service";
+import { EncryptionUnavailableError, sealField } from "../utils/messageCrypto";
 
 const prisma = new PrismaClient();
 
@@ -77,6 +85,8 @@ export const createEnquiry = async (
       preferredLanguage,
     } = req.body;
 
+    const freeIntro = req.body?.freeIntro === true;
+
 
     if (
       !practitionerId ||
@@ -95,7 +105,9 @@ export const createEnquiry = async (
       new Date(requestedStart);
 
     const end =
-      new Date(requestedEnd);
+      freeIntro
+        ? new Date(start.getTime() + FREE_INTRO_MINUTES * 60000)
+        : new Date(requestedEnd);
 
 
     if (
@@ -176,8 +188,15 @@ export const createEnquiry = async (
 
 
     const enquiry =
-      await prisma.$transaction(
+      await serializable(
         async (tx) => {
+          if (freeIntro) {
+            const settings = await getPlatformSettings(tx);
+            if (!settings.freeIntroEnabled || await hasUsedFreeIntro(tx, userId, practitioner.id)) {
+              return null;
+            }
+          }
+
           const createdEnquiry =
             await tx.marketplaceEnquiry.create({
               data: {
@@ -192,9 +211,11 @@ export const createEnquiry = async (
                   ),
 
                 message:
-                  cleanString(
+                  sealField(cleanString(
                     message
-                  ),
+                  )),
+
+                freeIntro,
 
                 requestedStart:
                   start,
@@ -248,6 +269,14 @@ export const createEnquiry = async (
       );
 
 
+    if (!enquiry) {
+      return res.status(409).json({
+        code: "FREE_INTRO_UNAVAILABLE",
+        message: "The free intro session is not available. Choose a standard session.",
+      });
+    }
+
+
     return res.status(201).json({
       message:
         "Enquiry sent",
@@ -260,6 +289,10 @@ export const createEnquiry = async (
       "createEnquiry:",
       error
     );
+
+    if (error instanceof EncryptionUnavailableError) {
+      return res.status(503).json({ code: "ENCRYPTION_UNAVAILABLE", message: error.message });
+    }
 
     return res.status(500).json({
       message:
@@ -725,7 +758,7 @@ export const proposeAnotherTime = async (
                   start,
 
                 durationMinutes:
-                  duration,
+                  enquiry.freeIntro ? FREE_INTRO_MINUTES : duration,
 
                 timeZone:
                   String(
@@ -753,9 +786,7 @@ export const proposeAnotherTime = async (
                   "USER",
 
                 userResponseMessage:
-                  cleanString(
-                    message
-                  ),
+                  sealField(cleanString(message)),
 
                 status:
                   "PENDING",
@@ -1112,7 +1143,7 @@ export const acceptProposal = async (
           });
 
 
-          return savedAppointment;
+          return applyBookingTerms(tx, savedAppointment.id);
         }
       );
 
@@ -1253,9 +1284,7 @@ export const declineProposal = async (
                   "DECLINED",
 
                 userResponseMessage:
-                  cleanString(
-                    message
-                  ),
+                  sealField(cleanString(message)),
 
                 respondedAt:
                   new Date(),

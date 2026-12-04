@@ -303,6 +303,44 @@ type CreditTokensInput = {
 };
 
 
+export async function creditTokensInTransaction(
+  tx: Prisma.TransactionClient,
+  {
+    userId,
+    amount,
+    featureKey,
+    referenceId,
+    reason,
+    refund = false,
+  }: DebitTokensInput & { refund?: boolean }
+) {
+  const creditAmount = tokenDecimal(amount);
+  const current = await tx.tokenWallet.upsert({
+    where: { userId },
+    update: {},
+    create: { userId, balance: new Prisma.Decimal(0) },
+  });
+  const updated = await tx.tokenWallet.update({
+    where: { userId },
+    data: { balance: { increment: creditAmount } },
+  });
+  await tx.tokenTransaction.create({
+    data: {
+      userId,
+      type: refund ? TokenTransactionType.REFUND : TokenTransactionType.CREDIT,
+      source: refund ? TokenTransactionSource.REFUND : TokenTransactionSource.SYSTEM,
+      amount: creditAmount,
+      balanceBefore: current.balance,
+      balanceAfter: updated.balance,
+      featureKey,
+      referenceId,
+      reason,
+    },
+  });
+  return updated;
+}
+
+
 export async function creditTokens({
   userId,
   amount,

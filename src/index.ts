@@ -116,6 +116,9 @@ import videoCallRoutes
 import {
   PsychometricError,
 } from "./services/psychometric.service";
+import inquiryRoutes from "./routes/inquiry.route";
+import platformRoutes from "./routes/platform.route";
+import { revealEncryptedFields } from "./utils/messageCrypto";
 
 
 // ======================================================
@@ -198,6 +201,8 @@ app.use(
 // ======================================================
 app.use("/api/resort-owner", resortOwnerRoutes);
 app.use("/api/resorts", resortPublicRoutes);
+app.use("/api/platform", platformRoutes);
+app.use("/api/inquiries", authenticateToken, requireSiteAccess, inquiryRoutes);
 // Member-created experience stories: USER, PRACTITIONER, RESORT_OWNER.
 app.use("/api/experiences", experienceRoutes);
 app.use("/api/invitations", invitationRoutes);
@@ -419,6 +424,7 @@ app.use(
   "/api/enquiries",
   authenticateToken,
   requireSiteAccess,
+  revealEncryptedFields,
   enquiryRoutes
 );
 
@@ -431,6 +437,7 @@ app.use(
   "/api/appointments",
   authenticateToken,
   requireSiteAccess,
+  revealEncryptedFields,
   appointmentRoutes
 );
 
@@ -446,6 +453,7 @@ app.use(
   "/api/practitioner",
   authenticateToken,
   requireSiteAccess,
+  revealEncryptedFields,
   practitionerRoutes
 );
 

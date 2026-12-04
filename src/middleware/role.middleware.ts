@@ -62,6 +62,8 @@ export const requireRole =
 
 
       if (
+        user.role !==
+          UserRole.SUPER_ADMIN &&
         !allowedRoles.includes(
           user.role
         )

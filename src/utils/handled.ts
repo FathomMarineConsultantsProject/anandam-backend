@@ -12,7 +12,7 @@ export function handled(run: (req: AuthRequest, res: Response) => Promise<unknow
     } catch (error) {
       if (res.headersSent) return;
       if (error instanceof PlatformError || error instanceof ResortApiError) {
-        res.status(error.statusCode).json({ code: error.code, message: error.message });
+        res.status(error.statusCode).json({ code: error.code, message: error.message, ...(error instanceof PlatformError ? error.details : {}) });
         return;
       }
       if (error instanceof TokenServiceError) {

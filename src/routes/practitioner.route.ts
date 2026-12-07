@@ -17,6 +17,8 @@ import {
   authenticateToken,
 } from "../middleware/auth.middleware";
 
+import { getAvailability, getMonth, saveSchedule, saveServices } from "../controllers/availability.controller";
+
 import {
   requireRole,
 } from "../middleware/role.middleware";
@@ -121,6 +123,12 @@ router.get(
   "/appointments/:appointmentId",
   getPractitionerAppointmentById
 );
+
+
+router.get("/availability", getAvailability);
+router.put("/availability", saveSchedule);
+router.get("/availability/month", getMonth);
+router.put("/services", saveServices);
 
 
 export default router;

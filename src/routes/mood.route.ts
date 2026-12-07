@@ -9,6 +9,11 @@ import {
 } from "../controllers/mood.controller";
 
 import {
+  claimPrompt,
+  dismissPrompt,
+} from "../controllers/moodPrompt.controller";
+
+import {
   authenticateToken,
 } from "../middleware/auth.middleware";
 
@@ -21,6 +26,10 @@ import {
 
 const router =
   Router();
+
+
+router.post("/prompt/claim", authenticateToken, claimPrompt);
+router.post("/prompt/dismiss", authenticateToken, dismissPrompt);
 
 
 // QUICK is free; FULL requires site access.

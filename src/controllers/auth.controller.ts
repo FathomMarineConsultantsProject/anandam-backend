@@ -19,7 +19,34 @@ import {
 
 import {
   sendPasswordResetEmail,
+  sendLoginCodeEmail,
+  sendSignupCodeEmail,
+  sendAccountExistsEmail,
+  mailAvailable,
 } from "../utils/mailer";
+
+import {
+  emailProblem,
+  maskEmail,
+  normalizeEmail,
+  passwordProblem,
+} from "../utils/validation";
+
+import {
+  OTP_MAX_RESENDS,
+  OTP_MINUTES,
+  OTP_RESEND_SECONDS,
+  checkCode,
+  clientAddress,
+  createChallenge,
+  findOpenChallenge,
+  fingerprint,
+  loginOtpEnabled,
+  replaceCode,
+  throttleBlocked,
+  throttleClear,
+  throttleRecord,
+} from "../services/authSecurity";
 
 
 const prisma = new PrismaClient();
@@ -181,259 +208,298 @@ const makePractitionerSlug = (
 };
 
 
+const DUMMY_HASH = bcrypt.hashSync("anandum-placeholder-password", 10);
+
+const HOUR_MS = 60 * 60 * 1000;
+const QUARTER_HOUR_MS = 15 * 60 * 1000;
+
+const addressOf = (req: Request) => fingerprint(clientAddress(req));
+
+const challengeResponse = (
+  purpose: "LOGIN" | "SIGNUP",
+  challengeId: string,
+  email: string
+) => ({
+  status: "otp_required",
+  purpose,
+  challengeId,
+  email: maskEmail(email),
+  expiresInSeconds: OTP_MINUTES * 60,
+  resendAfterSeconds: OTP_RESEND_SECONDS,
+});
+
+const tooMany = (res: Response, seconds = 3600) =>
+  res.status(429).json({
+    error: "Too many attempts. Please try again later.",
+    retryAfterSeconds: seconds,
+  });
+
+
+type NewAccount = {
+  email: string;
+  passwordHash: string;
+  fullName: string;
+  role: UserRole;
+  rank: string | null;
+  vessel: string | null;
+};
+
+
+const createAccount = async (
+  data: NewAccount
+) =>
+  prisma.$transaction(
+    async (tx) => {
+      const user =
+        await tx.user.create({
+          data: {
+            email: data.email,
+            passwordHash: data.passwordHash,
+            fullName: data.fullName,
+            role: data.role,
+            rank:
+              data.role === UserRole.USER
+                ? data.rank
+                : null,
+            vessel:
+              data.role === UserRole.USER
+                ? data.vessel
+                : null,
+          },
+        });
+
+      if (data.role === UserRole.PRACTITIONER) {
+        await tx.practitionerProfile.create({
+          data: {
+            userId: user.id,
+            slug: makePractitionerSlug(data.fullName),
+            approvalStatus: "DRAFT",
+            isVisible: false,
+            onboardingStep: 1,
+            onboardingCompleted: false,
+          },
+        });
+      }
+
+      if (data.role === UserRole.RESORT_OWNER) {
+        await tx.resortOwnerProfile.create({
+          data: { userId: user.id },
+        });
+      }
+
+      return user;
+    }
+  );
+
+
 export const registerUser = async (
   req: Request,
   res: Response
 ): Promise<any> => {
   try {
-    const email =
-      String(
-        req.body.email || ""
-      )
-        .trim()
-        .toLowerCase();
+    const email = normalizeEmail(req.body.email);
+    const password = String(req.body.password || "");
+    const fullName = String(req.body.fullName || "").trim();
 
-    const password =
-      String(
-        req.body.password || ""
-      );
+    const rank = req.body.rank ? String(req.body.rank).trim().slice(0, 80) : null;
+    const vessel = req.body.vessel ? String(req.body.vessel).trim().slice(0, 120) : null;
 
-    const fullName =
-      String(
-        req.body.fullName || ""
-      ).trim();
+    const requestedAccountType = String(
+      req.body.accountType || req.body.role || "USER"
+    ).trim().toUpperCase();
 
-    const rank =
-      req.body.rank
-        ? String(req.body.rank).trim()
-        : null;
+    if (!email || !password || !fullName) {
+      return res.status(400).json({
+        error: "Full name, email and password are required",
+      });
+    }
 
-    const vessel =
-      req.body.vessel
-        ? String(req.body.vessel).trim()
-        : null;
+    if (fullName.length > 120) {
+      return res.status(400).json({ error: "Name is too long.", field: "fullName" });
+    }
 
-    const requestedAccountType =
-      String(
-        req.body.accountType ||
-        req.body.role ||
-        "USER"
-      )
-        .trim()
-        .toUpperCase();
+    const emailError = emailProblem(email);
+    if (emailError) {
+      return res.status(400).json({ error: emailError, field: "email" });
+    }
 
+    const passwordError = passwordProblem(password);
+    if (passwordError) {
+      return res.status(400).json({ error: passwordError, field: "password" });
+    }
 
     if (
-      !email ||
-      !password ||
-      !fullName
+      requestedAccountType !== UserRole.USER &&
+      requestedAccountType !== UserRole.PRACTITIONER &&
+      requestedAccountType !== UserRole.RESORT_OWNER
     ) {
-      return res.status(400).json({
-        error:
-          "Full name, email and password are required",
+      return res.status(400).json({ error: "Invalid account type" });
+    }
+
+    if (loginOtpEnabled() && !mailAvailable()) {
+      return res.status(503).json({
+        error: "Email verification is temporarily unavailable. Please try again later.",
       });
     }
 
+    const [perEmail, perAddress] = await Promise.all([
+      throttleRecord(`signup:email:${fingerprint(email)}`, HOUR_MS),
+      throttleRecord(`signup:ip:${addressOf(req)}`, HOUR_MS),
+    ]);
 
-    if (
-      password.length < 8
-    ) {
-      return res.status(400).json({
-        error:
-          "Password must contain at least 8 characters",
-      });
+    if (perEmail > 5 || perAddress > 20) {
+      return tooMany(res);
     }
 
-
-    if (
-      requestedAccountType !==
-        UserRole.USER &&
-      requestedAccountType !==
-        UserRole.PRACTITIONER &&
-      requestedAccountType !==
-        UserRole.RESORT_OWNER
-    ) {
-      return res.status(400).json({
-        error:
-          "Invalid account type",
-      });
-    }
-
-
-    const role =
-      requestedAccountType as UserRole;
-
-
-    const existingUser =
-  await prisma.user.findFirst({
-    where: {
-      email: {
-        equals: email,
-        mode: "insensitive",
-      },
-    },
-  });
-
-
-    if (existingUser) {
-      return res.status(400).json({
-        error:
-          "Email already registered",
-      });
-    }
-
-
-    const salt =
-      await bcrypt.genSalt(10);
-
-
-    const passwordHash =
-      await bcrypt.hash(
-        password,
-        salt
-      );
-
-
-    const newUser =
-      await prisma.$transaction(
-        async (tx) => {
-          const user =
-            await tx.user.create({
-              data: {
-                email,
-                passwordHash,
-                fullName,
-                role,
-
-                // Preserve your existing normal-user registration fields.
-                rank:
-                  role === UserRole.USER
-                    ? rank
-                    : null,
-
-                vessel:
-                  role === UserRole.USER
-                    ? vessel
-                    : null,
-              },
-            });
-
-
-          if (
-            role ===
-            UserRole.PRACTITIONER
-          ) {
-            await tx.practitionerProfile.create({
-              data: {
-                userId:
-                  user.id,
-
-                slug:
-                  makePractitionerSlug(
-                    fullName
-                  ),
-
-                // Draft profile. Nothing except the User's
-                // fullName/email/password was required.
-                approvalStatus:
-                  "DRAFT",
-
-                isVisible:
-                  false,
-
-                onboardingStep:
-                  1,
-
-                onboardingCompleted:
-                  false,
-              },
-            });
-          }
-
-
-          if (role === UserRole.RESORT_OWNER) {
-            await tx.resortOwnerProfile.create({
-              data: { userId: user.id },
-            });
-          }
-
-          return user;
-        }
-      );
-
-
-    const {
-      accessToken,
-      refreshToken,
-      sessionExpiresAt,
-    } = await createAuthSession(
-      newUser.id
-    );
-
-
-    return res.status(201).json({
-      status:
-        "success",
-
-      accessToken,
-      refreshToken,
-
-      accessTokenExpiresInSeconds:
-        ACCESS_TOKEN_EXPIRES_SECONDS,
-
-      refreshTokenExpiresInSeconds:
-        REFRESH_TOKEN_EXPIRES_SECONDS,
-
-      sessionExpiresAt,
-
-      user: {
-        id:
-          newUser.id,
-
-        email:
-          newUser.email,
-
-        fullName:
-          newUser.fullName,
-
-        role:
-          newUser.role,
-      },
-
-      practitionerOnboarding:
-        newUser.role ===
-        UserRole.PRACTITIONER
-          ? {
-              required:
-                true,
-
-              completed:
-                false,
-
-              approvalStatus:
-                "DRAFT",
-
-              nextStep:
-                1,
-            }
-          : null,
-
-      resortOnboarding:
-        newUser.role === UserRole.RESORT_OWNER
-          ? { required: true, completed: false, nextStep: 1, propertyId: null }
-          : null,
+    const existing = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
+      select: { id: true },
     });
 
-  } catch (error) {
-    console.error(
-      "Registration error:",
-      error
-    );
+    const passwordHash = await bcrypt.hash(password, 10);
 
+    if (!loginOtpEnabled()) {
+      if (existing) {
+        return res.status(409).json({
+          error: "An account with this email already exists. Try signing in instead.",
+          field: "email",
+        });
+      }
+
+      const created = await createAccount({
+        email,
+        passwordHash,
+        fullName,
+        role: requestedAccountType as UserRole,
+        rank,
+        vessel,
+      });
+
+      return signupResponse(res, created);
+    }
+
+    const challenge = await createChallenge({
+      purpose: "SIGNUP",
+      email,
+      userId: existing?.id,
+      deliverable: !existing,
+      payload: existing
+        ? null
+        : { fullName, passwordHash, role: requestedAccountType, rank, vessel },
+    });
+
+    try {
+      if (existing) {
+        await sendAccountExistsEmail(email);
+      } else {
+        await sendSignupCodeEmail(email, challenge.code, OTP_MINUTES);
+      }
+    } catch (mailError) {
+      console.error("Signup email failed:", mailError);
+    }
+
+    return res.status(200).json(challengeResponse("SIGNUP", challenge.id, email));
+  } catch (error) {
+    console.error("Registration error:", error);
 
     return res.status(500).json({
-      error:
-        "Internal server error during registration",
+      error: "Internal server error during registration",
+    });
+  }
+};
+
+
+const signupResponse = async (res: Response, newUser: { id: string; email: string; fullName: string; role: UserRole }) => {
+  const { accessToken, refreshToken, sessionExpiresAt } =
+    await createAuthSession(newUser.id);
+
+  return res.status(201).json({
+    status: "success",
+
+    accessToken,
+    refreshToken,
+
+    accessTokenExpiresInSeconds: ACCESS_TOKEN_EXPIRES_SECONDS,
+    refreshTokenExpiresInSeconds: REFRESH_TOKEN_EXPIRES_SECONDS,
+
+    sessionExpiresAt,
+
+    user: {
+      id: newUser.id,
+      email: newUser.email,
+      fullName: newUser.fullName,
+      role: newUser.role,
+    },
+
+    practitionerOnboarding:
+      newUser.role === UserRole.PRACTITIONER
+        ? {
+            required: true,
+            completed: false,
+            approvalStatus: "DRAFT",
+            nextStep: 1,
+          }
+        : null,
+
+    resortOnboarding:
+      newUser.role === UserRole.RESORT_OWNER
+        ? { required: true, completed: false, nextStep: 1, propertyId: null }
+        : null,
+  });
+};
+
+
+export const verifyRegistration = async (
+  req: Request,
+  res: Response
+): Promise<any> => {
+  try {
+    const checked = await checkCode(req.body.challengeId, "SIGNUP", req.body.code);
+
+    if (!checked.ok) {
+      return res.status(checked.status).json({
+        error: checked.message,
+        code: checked.code,
+        attemptsRemaining: checked.attemptsRemaining,
+      });
+    }
+
+    const details = checked.row!.payload ? JSON.parse(checked.row!.payload) : null;
+
+    if (!details) {
+      return res.status(400).json({
+        error: "That code isn't right. Check it and try again.",
+        code: "INVALID_CODE",
+      });
+    }
+
+    const taken = await prisma.user.findFirst({
+      where: { email: { equals: checked.row!.email, mode: "insensitive" } },
+      select: { id: true },
+    });
+
+    if (taken) {
+      return res.status(409).json({
+        error: "This email can't be used to create an account. Try signing in instead.",
+        code: "EMAIL_UNAVAILABLE",
+      });
+    }
+
+    const newUser = await createAccount({
+      email: checked.row!.email,
+      passwordHash: details.passwordHash,
+      fullName: details.fullName,
+      role: details.role as UserRole,
+      rank: details.rank ?? null,
+      vessel: details.vessel ?? null,
+    });
+
+    return signupResponse(res, newUser);
+  } catch (error) {
+    console.error("Registration verification error:", error);
+
+    return res.status(500).json({
+      error: "Internal server error during registration",
     });
   }
 };
@@ -443,198 +509,282 @@ export const registerUser = async (
 // LOGIN USER
 // ======================================================
 
+const loginInclude = {
+  practitionerProfile: {
+    select: {
+      id: true,
+      onboardingStep: true,
+      onboardingCompleted: true,
+      approvalStatus: true,
+      isVisible: true,
+    },
+  },
+  resortOwnerProfile: {
+    select: {
+      properties: {
+        orderBy: { createdAt: "asc" as const },
+        select: {
+          id: true,
+          onboardingStep: true,
+          onboardingCompleted: true,
+          status: true,
+        },
+      },
+    },
+  },
+};
+
+type LoginUser = NonNullable<
+  Awaited<ReturnType<typeof findLoginUser>>
+>;
+
+const findLoginUser = (where: { id: string } | { email: { equals: string; mode: "insensitive" } }) =>
+  prisma.user.findFirst({ where, include: loginInclude });
+
+
+const issueLogin = async (user: LoginUser) => {
+  const { accessToken, refreshToken, sessionExpiresAt } =
+    await createAuthSession(user.id);
+
+  const isPractitioner = user.role === UserRole.PRACTITIONER;
+
+  return {
+    status: "success",
+
+    accessToken,
+    refreshToken,
+
+    accessTokenExpiresInSeconds: ACCESS_TOKEN_EXPIRES_SECONDS,
+    refreshTokenExpiresInSeconds: REFRESH_TOKEN_EXPIRES_SECONDS,
+
+    sessionExpiresAt,
+
+    user: {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role,
+    },
+
+    practitionerOnboarding: isPractitioner
+      ? {
+          required: !user.practitionerProfile?.onboardingCompleted,
+          completed: user.practitionerProfile?.onboardingCompleted ?? false,
+          approvalStatus: user.practitionerProfile?.approvalStatus ?? "DRAFT",
+          nextStep: user.practitionerProfile?.onboardingStep ?? 1,
+          profileId: user.practitionerProfile?.id ?? null,
+        }
+      : null,
+
+    resortOnboarding:
+      user.role === UserRole.RESORT_OWNER
+        ? (() => {
+            const properties = user.resortOwnerProfile?.properties ?? [];
+            const draft = properties.find((p) => !p.onboardingCompleted);
+            return {
+              required: properties.length === 0 || Boolean(draft),
+              completed: properties.some((p) => p.onboardingCompleted),
+              nextStep: draft?.onboardingStep ?? (properties.length ? 8 : 1),
+              propertyId: draft?.id ?? properties[0]?.id ?? null,
+              properties,
+            };
+          })()
+        : null,
+  };
+};
+
+
 export const loginUser = async (
   req: Request,
   res: Response
 ): Promise<any> => {
   try {
-    const email =
-      String(
-        req.body.email || ""
-      )
-        .trim()
-        .toLowerCase();
+    const email = normalizeEmail(req.body.email);
+    const password = String(req.body.password || "");
 
-    const password =
-      String(
-        req.body.password || ""
-      );
-
-
-    if (
-      !email ||
-      !password
-    ) {
+    if (!email || !password) {
       return res.status(400).json({
-        error:
-          "Email and password are required",
+        error: "Email and password are required",
       });
     }
 
+    const address = addressOf(req);
+    const emailKey = `login:${fingerprint(email)}:${address}`;
+    const addressKey = `loginip:${address}`;
 
-    const user =
-  await prisma.user.findFirst({
-    where: {
-      email: {
-        equals: email,
-        mode: "insensitive",
-      },
-    },
-
-    include: {
-      practitionerProfile: {
-        select: {
-          id: true,
-          onboardingStep: true,
-          onboardingCompleted: true,
-          approvalStatus: true,
-          isVisible: true,
-        },
-      },
-      resortOwnerProfile: {
-        select: {
-          properties: {
-            orderBy: { createdAt: "asc" },
-            select: {
-              id: true,
-              onboardingStep: true,
-              onboardingCompleted: true,
-              status: true,
-            },
-          },
-        },
-      },
-    },
-  });
-
-
-    if (!user) {
-      return res.status(404).json({
-        error:
-          "User not found",
-      });
-    }
-
-
-    const isMatch =
-      await bcrypt.compare(
-        password,
-        user.passwordHash
-      );
-
-
-    if (!isMatch) {
-      return res.status(401).json({
-        error:
-          "Invalid credentials",
-      });
-    }
-
-
-    const {
-      accessToken,
-      refreshToken,
-      sessionExpiresAt,
-    } = await createAuthSession(
-      user.id
+    const waitSeconds = Math.max(
+      await throttleBlocked(emailKey, 8),
+      await throttleBlocked(addressKey, 40)
     );
 
+    if (waitSeconds) {
+      return res.status(429).json({
+        error: "Too many sign-in attempts. Please wait a few minutes and try again.",
+        retryAfterSeconds: waitSeconds,
+      });
+    }
 
-    const isPractitioner =
-      user.role ===
-      UserRole.PRACTITIONER;
-
-
-    return res.status(200).json({
-      status:
-        "success",
-
-      accessToken,
-      refreshToken,
-
-      accessTokenExpiresInSeconds:
-        ACCESS_TOKEN_EXPIRES_SECONDS,
-
-      refreshTokenExpiresInSeconds:
-        REFRESH_TOKEN_EXPIRES_SECONDS,
-
-      sessionExpiresAt,
-
-      user: {
-        id:
-          user.id,
-
-        email:
-          user.email,
-
-        fullName:
-          user.fullName,
-
-        role:
-          user.role,
-      },
-
-      practitionerOnboarding:
-        isPractitioner
-          ? {
-              required:
-                !user
-                  .practitionerProfile
-                  ?.onboardingCompleted,
-
-              completed:
-                user
-                  .practitionerProfile
-                  ?.onboardingCompleted ??
-                false,
-
-              approvalStatus:
-                user
-                  .practitionerProfile
-                  ?.approvalStatus ??
-                "DRAFT",
-
-              nextStep:
-                user
-                  .practitionerProfile
-                  ?.onboardingStep ??
-                1,
-
-              profileId:
-                user
-                  .practitionerProfile
-                  ?.id ??
-                null,
-            }
-          : null,
-
-      resortOnboarding:
-        user.role === UserRole.RESORT_OWNER
-          ? (() => {
-              const properties = user.resortOwnerProfile?.properties ?? [];
-              const draft = properties.find(p => !p.onboardingCompleted);
-              return {
-                required: properties.length === 0 || Boolean(draft),
-                completed: properties.some(p => p.onboardingCompleted),
-                nextStep: draft?.onboardingStep ?? (properties.length ? 8 : 1),
-                propertyId: draft?.id ?? properties[0]?.id ?? null,
-                properties,
-              };
-            })()
-          : null,
+    const user = await findLoginUser({
+      email: { equals: email, mode: "insensitive" },
     });
 
-  } catch (error) {
-    console.error(
-      "Login error:",
-      error
+    const isMatch = await bcrypt.compare(
+      password,
+      user?.passwordHash ?? DUMMY_HASH
     );
 
+    if (!user || !isMatch) {
+      await Promise.all([
+        throttleRecord(emailKey, QUARTER_HOUR_MS),
+        throttleRecord(addressKey, QUARTER_HOUR_MS),
+      ]);
+
+      return res.status(401).json({
+        error: "Invalid email or password",
+      });
+    }
+
+    await throttleClear(emailKey);
+
+    if (!loginOtpEnabled()) {
+      return res.status(200).json(await issueLogin(user));
+    }
+
+    if (!mailAvailable()) {
+      return res.status(503).json({
+        error: "Sign-in verification is temporarily unavailable. Please try again later.",
+      });
+    }
+
+    const sent = await throttleRecord(`otp:email:${fingerprint(user.email.toLowerCase())}`, HOUR_MS);
+
+    if (sent > 8) {
+      return tooMany(res);
+    }
+
+    const challenge = await createChallenge({
+      purpose: "LOGIN",
+      email: user.email.toLowerCase(),
+      userId: user.id,
+    });
+
+    try {
+      await sendLoginCodeEmail(user.email, challenge.code, OTP_MINUTES);
+    } catch (mailError) {
+      console.error("Login code email failed:", mailError);
+
+      return res.status(502).json({
+        error: "We couldn't send your sign-in code. Please try again.",
+      });
+    }
+
+    return res.status(200).json(
+      challengeResponse("LOGIN", challenge.id, user.email)
+    );
+  } catch (error) {
+    console.error("Login error:", error);
 
     return res.status(500).json({
-      error:
-        "Internal server error during login",
+      error: "Internal server error during login",
     });
+  }
+};
+
+
+export const verifyLogin = async (
+  req: Request,
+  res: Response
+): Promise<any> => {
+  try {
+    const checked = await checkCode(req.body.challengeId, "LOGIN", req.body.code);
+
+    if (!checked.ok) {
+      return res.status(checked.status).json({
+        error: checked.message,
+        code: checked.code,
+        attemptsRemaining: checked.attemptsRemaining,
+      });
+    }
+
+    const user = checked.row!.userId
+      ? await findLoginUser({ id: checked.row!.userId })
+      : null;
+
+    if (!user) {
+      return res.status(400).json({
+        error: "That code isn't right. Check it and try again.",
+        code: "INVALID_CODE",
+      });
+    }
+
+    return res.status(200).json(await issueLogin(user));
+  } catch (error) {
+    console.error("Login verification error:", error);
+
+    return res.status(500).json({
+      error: "Internal server error during login",
+    });
+  }
+};
+
+
+export const resendOtp = async (
+  req: Request,
+  res: Response
+): Promise<any> => {
+  try {
+    const row = await findOpenChallenge(req.body.challengeId);
+
+    if (!row || row.consumedAt) {
+      return res.status(400).json({
+        error: "This request has expired. Please start again.",
+        code: "CODE_EXPIRED",
+      });
+    }
+
+    const waitMs = row.resendAvailableAt.getTime() - Date.now();
+
+    if (waitMs > 0) {
+      return res.status(429).json({
+        error: "Please wait before requesting another code.",
+        retryAfterSeconds: Math.ceil(waitMs / 1000),
+      });
+    }
+
+    if (row.resendCount >= OTP_MAX_RESENDS) {
+      return res.status(429).json({
+        error: "Too many codes requested. Please start again.",
+        code: "TOO_MANY_ATTEMPTS",
+      });
+    }
+
+    const sent = await throttleRecord(`otp:email:${fingerprint(row.email)}`, HOUR_MS);
+
+    if (sent > 8) {
+      return tooMany(res);
+    }
+
+    const code = await replaceCode(row.id);
+
+    try {
+      if (row.purpose === "LOGIN") {
+        await sendLoginCodeEmail(row.email, code, OTP_MINUTES);
+      } else if (row.payload) {
+        await sendSignupCodeEmail(row.email, code, OTP_MINUTES);
+      } else {
+        await sendAccountExistsEmail(row.email);
+      }
+    } catch (mailError) {
+      console.error("Code resend failed:", mailError);
+    }
+
+    return res.status(200).json(
+      challengeResponse(row.purpose as "LOGIN" | "SIGNUP", row.id, row.email)
+    );
+  } catch (error) {
+    console.error("Code resend error:", error);
+
+    return res.status(500).json({ error: "Internal server error" });
   }
 };
 
@@ -977,6 +1127,36 @@ export const sendForgotPasswordCode =
       }
 
 
+      if (!mailAvailable()) {
+        return res.status(503).json({
+          error:
+            "Email is temporarily unavailable. Please try again later.",
+        });
+      }
+
+
+      const emailHash = fingerprint(email.toLowerCase());
+
+      const [cooldown, hourly] = await Promise.all([
+        throttleRecord(`forgot:wait:${emailHash}`, 60 * 1000),
+        throttleRecord(`forgot:hour:${emailHash}`, HOUR_MS),
+      ]);
+
+      if (cooldown > 1) {
+        return res.status(429).json({
+          error:
+            "Please wait before requesting another verification code",
+
+          retryAfterSeconds:
+            60,
+        });
+      }
+
+      if (hourly > 6) {
+        return tooMany(res);
+      }
+
+
       const user =
         await prisma.user.findFirst({
           where: {
@@ -1004,43 +1184,6 @@ export const sendForgotPasswordCode =
 
           resendAfterSeconds:
             60,
-        });
-      }
-
-
-      const existingReset =
-        await prisma.passwordReset.findUnique({
-          where: {
-            userId:
-              user.id,
-          },
-        });
-
-
-      if (
-        existingReset &&
-        existingReset
-          .resendAvailableAt
-          .getTime() >
-          Date.now()
-      ) {
-        const remainingSeconds =
-          Math.ceil(
-            (
-              existingReset
-                .resendAvailableAt
-                .getTime() -
-              Date.now()
-            ) / 1000
-          );
-
-
-        return res.status(429).json({
-          error:
-            "Please wait before requesting another verification code",
-
-          retryAfterSeconds:
-            remainingSeconds,
         });
       }
 
@@ -1134,12 +1277,6 @@ export const sendForgotPasswordCode =
             userId:
               user.id,
           },
-        });
-
-
-        return res.status(500).json({
-          error:
-            "Unable to send verification code. Please try again.",
         });
       }
 
@@ -1473,13 +1610,13 @@ export const resetForgotPassword =
       }
 
 
-      if (
-        newPassword.length <
-        8
-      ) {
+      const newPasswordError =
+        passwordProblem(newPassword);
+
+      if (newPasswordError) {
         return res.status(400).json({
           error:
-            "Password must contain at least 8 characters",
+            newPasswordError,
         });
       }
 

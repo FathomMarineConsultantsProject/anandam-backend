@@ -1,4 +1,3 @@
-import { MarketplacePaymentStatus } from "@prisma/client";
 import { AuthRequest } from "../middleware/auth.middleware";
 import {
   FREE_INTRO_MINUTES,
@@ -8,10 +7,10 @@ import {
   getPlatformSettings,
   hasUsedFreeIntro,
   prisma,
-  refundPayment,
-  releasePayment,
   serializable,
 } from "../services/platform.service";
+import { requireReason } from "../services/earnings.service";
+import { audit } from "../services/records";
 import { getTokenBalance, tokenNumber } from "../services/token.service";
 import { handled } from "../utils/handled";
 
@@ -45,52 +44,44 @@ export const getSettings = handled(async (_req, res) => {
   res.json({ settings: await getPlatformSettings() });
 });
 
+const NUMBERS = [
+  ["platformFeePercent", 0, 100, 2, "Platform fee"],
+  ["confirmationHours", 1, 336, 0, "Confirmation period"],
+  ["proposalHours", 1, 336, 0, "Suggested time reply period"],
+  ["freeCancellationHours", 0, 336, 0, "Free cancellation notice"],
+  ["lateCancellationRefundPercent", 0, 100, 2, "Late cancellation refund"],
+  ["earningsClearanceHours", 0, 720, 0, "Earnings clearance"],
+  ["minimumPayoutTokens", 0.000001, 100000, 6, "Minimum cash-out"],
+] as const;
+
 export const updateSettings = handled(async (req, res) => {
-  const userId = currentUser(req);
-  const { platformFeePercent, freeIntroEnabled, freeIntroScope } = req.body || {};
-  const fee = Number(platformFeePercent);
-  if (platformFeePercent === "" || platformFeePercent === null || !Number.isFinite(fee) || fee < 0 || fee > 100) {
-    throw new PlatformError(422, "INVALID_FEE", "Platform fee must be a percentage from 0 to 100.");
+  const actorId = currentUser(req);
+  const input = req.body || {};
+  const reason = requireReason(input.reason);
+  const current = await getPlatformSettings();
+  const data: Record<string, number | string | boolean> = {};
+  for (const [name, min, max, places, label] of NUMBERS) {
+    const raw = input[name] === undefined ? current[name] : input[name];
+    const value = Number(raw);
+    const scale = 10 ** places;
+    if (raw === "" || raw === null || !Number.isFinite(value) || value < min || value > max || Math.abs(value * scale - Math.round(value * scale)) > 1e-6) {
+      throw new PlatformError(422, name === "platformFeePercent" ? "INVALID_FEE" : "INVALID_SETTING",
+        `${label} must be from ${min} to ${max}${places ? ` with no more than ${places} decimal places` : " in whole numbers"}.`);
+    }
+    data[name] = value;
   }
-  if (Math.abs(fee * 100 - Math.round(fee * 100)) > 1e-7) {
-    throw new PlatformError(422, "INVALID_FEE", "Use no more than two decimal places for the platform fee.");
-  }
+  const freeIntroEnabled = input.freeIntroEnabled ?? current.freeIntroEnabled;
+  const freeIntroScope = input.freeIntroScope ?? current.freeIntroScope;
   if (typeof freeIntroEnabled !== "boolean" || !FREE_INTRO_SCOPES.includes(freeIntroScope)) {
     throw new PlatformError(422, "INVALID_FREE_INTRO", "Choose how the free intro session applies.");
   }
-  const data = { platformFeePercent: fee, freeIntroEnabled, freeIntroScope, updatedById: userId };
-  await prisma.platformSetting.upsert({ where: { id: "default" }, update: data, create: { id: "default", ...data } });
-  res.json({ settings: await getPlatformSettings() });
-});
-
-export const listPayments = handled(async (req, res) => {
-  const status = Object.values(MarketplacePaymentStatus).find((value) => value === req.query.status);
-  const [payments, totals] = await Promise.all([
-    prisma.marketplacePayment.findMany({
-      where: status ? { status } : {},
-      include: {
-        payer: { select: { fullName: true, email: true } },
-        providerUser: { select: { fullName: true, email: true } },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    }),
-    prisma.marketplacePayment.groupBy({
-      by: ["status"],
-      _sum: { amount: true, platformAmount: true, providerAmount: true },
-    }),
-  ]);
-  res.json({ payments, totals });
-});
-
-export const resolvePayment = handled(async (req, res) => {
-  const action = String(req.params.action);
-  if (action !== "release" && action !== "refund") throw new PlatformError(404, "NOT_FOUND", "Unknown payment action.");
-  const payment = await serializable(async (tx) => {
-    const current = await tx.marketplacePayment.findUnique({ where: { id: String(req.params.paymentId) } });
-    if (!current) throw new PlatformError(404, "PAYMENT_NOT_FOUND", "Payment not found.");
-    if (current.status !== "HELD") throw new PlatformError(409, "PAYMENT_SETTLED", "Only a held payment can be changed.");
-    return action === "release" ? releasePayment(tx, current.id) : refundPayment(tx, current.id);
+  Object.assign(data, { freeIntroEnabled, freeIntroScope, updatedById: actorId });
+  const settings = await serializable(async (tx) => {
+    const before = await getPlatformSettings(tx);
+    await tx.platformSetting.upsert({ where: { id: "default" }, update: data, create: { id: "default", ...data } });
+    const after = await getPlatformSettings(tx);
+    await audit(tx, { actorId, action: "SETTINGS_UPDATED", targetType: "SETTINGS", targetId: "default", reason, before, after });
+    return after;
   });
-  res.json({ payment });
+  res.json({ settings });
 });

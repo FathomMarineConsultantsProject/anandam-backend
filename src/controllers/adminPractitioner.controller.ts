@@ -8,6 +8,8 @@ import { AuthRequest } from "../middleware/auth.middleware";
 import { resolveTransition } from "../services/practitionerVisibility";
 import { createPrivateDocumentDownload } from "./practitionerOnboarding.controller";
 
+import { audit } from "../services/records";
+
 const prisma = new PrismaClient();
 
 
@@ -294,13 +296,27 @@ export const moderatePractitioner = async (
     }
 
     // Applies only if the profile is still what the reviewer saw.
-    const result = await prisma.practitionerProfile.updateMany({
-      where: {
-        id,
-        approvalStatus: profile.approvalStatus,
-        updatedAt: expectedUpdatedAt,
-      },
-      data: transition.data,
+    const result = await prisma.$transaction(async (tx) => {
+      const changed = await tx.practitionerProfile.updateMany({
+        where: {
+          id,
+          approvalStatus: profile.approvalStatus,
+          updatedAt: expectedUpdatedAt,
+        },
+        data: transition.data,
+      });
+      if (changed.count) {
+        await audit(tx, {
+          actorId: req.user!.userId,
+          action: `PRACTITIONER_${String(body.action || "").toUpperCase()}`,
+          targetType: "PRACTITIONER",
+          targetId: id,
+          reason: String(body.reason || "").trim().slice(0, 500) || "No reason entered",
+          before: { approvalStatus: profile.approvalStatus },
+          after: transition.data,
+        });
+      }
+      return changed;
     });
 
     if (result.count === 0) {

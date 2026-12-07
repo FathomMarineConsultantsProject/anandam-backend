@@ -532,6 +532,8 @@ export const createBlog =
 
                   avatarId:
                     true,
+
+                  practitionerProfile: { select: { profileImageUrl: true } },
                 },
               },
             },
@@ -691,6 +693,8 @@ export const getPublicBlogs =
 
                   avatarId:
                     true,
+
+                  practitionerProfile: { select: { profileImageUrl: true } },
                 },
               },
             },
@@ -968,6 +972,8 @@ export const getBlogById =
 
                   avatarId:
                     true,
+
+                  practitionerProfile: { select: { profileImageUrl: true } },
                 },
               },
             },
@@ -1129,6 +1135,8 @@ export const getPublicBlogByToken =
 
                   avatarId:
                     true,
+
+                  practitionerProfile: { select: { profileImageUrl: true } },
                 },
               },
             },
@@ -1482,6 +1490,8 @@ export const updateBlog =
 
                   avatarId:
                     true,
+
+                  practitionerProfile: { select: { profileImageUrl: true } },
                 },
               },
             },

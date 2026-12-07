@@ -1062,11 +1062,13 @@ export const selectPractitionerAvatar =
         mode !==
           "INITIALS" &&
         mode !==
-          "AVATAR"
+          "AVATAR" &&
+        mode !==
+          "PHOTO"
       ) {
         return res.status(400).json({
           message:
-            "avatarMode must be INITIALS or AVATAR",
+            "avatarMode must be PHOTO, INITIALS or AVATAR",
         });
       }
 
@@ -1106,9 +1108,26 @@ export const selectPractitionerAvatar =
       }
 
 
+      if (
+        mode ===
+          "PHOTO" &&
+        !profile.profileImageUrl
+      ) {
+        return res.status(400).json({
+          message:
+            "Upload a photo first",
+        });
+      }
+
+
+      const removePhoto =
+        mode ===
+        "INITIALS";
+
       const oldPhotoPath =
-        profile
-          .profileImagePathname;
+        removePhoto
+          ? profile.profileImagePathname
+          : null;
 
 
       await prisma.$transaction([
@@ -1132,18 +1151,20 @@ export const selectPractitionerAvatar =
               profile.id,
           },
 
-          data: {
-            profileImageUrl:
-              null,
+          data: removePhoto
+            ? {
+                profileImageUrl:
+                  null,
 
-            profileImagePathname:
-              null,
-          },
+                profileImagePathname:
+                  null,
+              }
+            : {},
         }),
       ]);
 
 
-      // Best effort cleanup of an old uploaded photo.
+      // Best effort cleanup of a removed photo.
       const profileBlobStoreId =
         process.env
           .PRACTITIONER_PROFILE_BLOB_STORE_ID ||

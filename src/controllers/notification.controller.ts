@@ -10,6 +10,8 @@ import {
   AuthRequest,
 } from "../middleware/auth.middleware";
 
+import { sweepQuietly } from "../services/booking.service";
+
 
 const prisma =
   new PrismaClient();
@@ -35,6 +37,9 @@ export const getMyNotifications = async (
           "Unauthorized",
       });
     }
+
+
+    await sweepQuietly(userId);
 
 
     const [

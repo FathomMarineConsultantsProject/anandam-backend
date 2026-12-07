@@ -1,4 +1,3 @@
-import { Response } from "express";
 import { Prisma } from "@prisma/client";
 import { AuthRequest } from "../middleware/auth.middleware";
 import {
@@ -6,13 +5,26 @@ import {
   JOIN_EARLY_MINUTES,
   JOIN_LATE_MINUTES,
   PlatformError,
+  TOKEN_PRICE_INR,
+  cancellationRefundPercent,
   paySession,
   prisma,
-  refundPayment,
-  serializable,
 } from "../services/platform.service";
+import {
+  acceptBooking,
+  cancelBooking,
+  declineProposal,
+  declineRequest,
+  proposalTokens,
+  proposeTime,
+  raiseDispute,
+  confirmSession,
+  sweepQuietly,
+} from "../services/booking.service";
 import { messageContext, openFields, openMessage, sealMessage } from "../utils/messageCrypto";
 import { handled } from "../utils/handled";
+import { isOnline, markSeen } from "../services/presence.service";
+import type { Response } from "express";
 
 const MAX_MESSAGE_LENGTH = 4000;
 const MESSAGES_PER_MINUTE = 30;
@@ -26,11 +38,14 @@ const include = {
       userId: true,
       professionalTitle: true,
       practitionerType: true,
-      user: { select: { fullName: true } },
+      profileImageUrl: true,
+      user: { select: { fullName: true, avatarMode: true, avatarId: true } },
     },
   },
   proposals: { orderBy: { createdAt: "desc" as const } },
-  appointment: { include: { payment: true } },
+  appointment: true,
+  payment: true,
+  events: { orderBy: { createdAt: "asc" as const } },
 } satisfies Prisma.MarketplaceEnquiryInclude;
 
 type Enquiry = Prisma.MarketplaceEnquiryGetPayload<{ include: typeof include }>;
@@ -54,6 +69,41 @@ async function findThread(userId: string, id: string) {
   return enquiry;
 }
 
+function displayStatus(enquiry: Enquiry) {
+  const state = enquiry.appointment?.status;
+  if (state && state !== "CONFIRMED") return state;
+  if (enquiry.status === "CLOSED" && enquiry.closedReason) return enquiry.closedReason;
+  return enquiry.status;
+}
+
+function presentPayment(enquiry: Enquiry, sent: boolean) {
+  const payment = enquiry.payment;
+  if (!payment) return null;
+  const appointment = enquiry.appointment;
+  const now = Date.now();
+  const cancellable = payment.status === "HELD" && (!appointment || (appointment.status === "CONFIRMED" && appointment.scheduledStart.getTime() > now));
+  const refundPercent = !cancellable ? null
+    : appointment ? cancellationRefundPercent(payment, appointment.scheduledStart, !sent) : 100;
+  const started = Boolean(appointment && appointment.scheduledStart.getTime() <= now);
+  const disputeOpen = !payment.disputedAt && (payment.status === "HELD"
+    || (payment.status === "RELEASED" && payment.destination === "EARNINGS" && payment.availableAt?.getTime() > now));
+  return {
+    status: payment.status,
+    tokens: payment.amount,
+    amountInr: payment.amount.mul(payment.tokenRateInr),
+    refundedTokens: payment.refundedAmount,
+    feePercent: payment.feePercent,
+    platformAmount: sent ? null : payment.platformAmount,
+    providerAmount: sent ? null : payment.providerAmount,
+    freeCancellationHours: payment.freeCancellationHours,
+    lateRefundPercent: payment.lateRefundPercent,
+    cancelRefundPercent: refundPercent,
+    disputed: Boolean(payment.disputedAt),
+    canDispute: sent && started && disputeOpen,
+    availableAt: sent ? null : payment.availableAt,
+  };
+}
+
 function present(enquiry: Enquiry, userId: string, unreadMessages: number) {
   const direction = enquiry.userId === userId ? "SENT" : "RECEIVED";
   const sender = { id: enquiry.user.id, name: enquiry.user.fullName || "Member" };
@@ -61,23 +111,41 @@ function present(enquiry: Enquiry, userId: string, unreadMessages: number) {
     id: enquiry.practitioner.userId,
     name: enquiry.practitioner.user.fullName || "Practitioner",
     title: enquiry.practitioner.professionalTitle || enquiry.practitioner.practitionerType,
+    slug: enquiry.practitioner.slug,
+    profileId: enquiry.practitioner.id,
+    profileImageUrl: enquiry.practitioner.profileImageUrl,
+    user: { avatarMode: enquiry.practitioner.user.avatarMode, avatarId: enquiry.practitioner.user.avatarId },
   };
   const appointment = enquiry.appointment;
+  const payment = enquiry.payment;
   const joinable = appointment?.status === "CONFIRMED";
   const opensAt = joinable ? new Date(appointment.scheduledStart.getTime() - JOIN_EARLY_MINUTES * 60000) : null;
   const closesAt = joinable ? new Date(appointment.scheduledEnd.getTime() + JOIN_LATE_MINUTES * 60000) : null;
-  const paid = Boolean(appointment?.payment && appointment.payment.status !== "REFUNDED");
+  const pending = enquiry.proposals.find((item) => item.status === "PENDING");
+  const waitingOn = enquiry.status === "PENDING" || enquiry.status === "RESCHEDULE_REQUESTED" ? "PRACTITIONER"
+    : enquiry.status === "TIME_PROPOSED" ? "MEMBER" : null;
+  const names: Record<string, string> = { [sender.id]: sender.name, [recipient.id]: recipient.name };
+  const heldTokens = payment?.status === "HELD" ? payment.amount : null;
 
   return openFields({
     id: enquiry.id,
     direction,
     status: enquiry.status,
+    displayStatus: displayStatus(enquiry),
+    waitingOn,
+    needsMyResponse: waitingOn === (direction === "SENT" ? "MEMBER" : "PRACTITIONER"),
+    expiresAt: enquiry.status === "PENDING" ? enquiry.expiresAt : pending?.expiresAt || null,
     sender,
     recipient,
     supportTopic: enquiry.supportTopic,
     message: enquiry.message,
     declinedReason: enquiry.declinedReason,
     freeIntro: enquiry.freeIntro,
+    bookingFlow: enquiry.bookingFlow,
+    serviceId: enquiry.serviceId,
+    serviceName: enquiry.serviceName,
+    quotedTokens: enquiry.quotedTokens,
+    tokenPriceInr: TOKEN_PRICE_INR,
     requestedStart: enquiry.requestedStart,
     requestedEnd: enquiry.requestedEnd,
     timeZone: enquiry.timeZone,
@@ -85,7 +153,19 @@ function present(enquiry: Enquiry, userId: string, unreadMessages: number) {
     createdAt: enquiry.createdAt,
     updatedAt: enquiry.updatedAt,
     unreadMessages,
-    proposals: enquiry.proposals,
+    proposals: enquiry.proposals.map((item) => {
+      const priced = item.sessionFee === null && heldTokens ? heldTokens : proposalTokens(enquiry, item);
+      const consentNeeded = item.status === "PENDING" && Boolean(heldTokens || (enquiry.bookingFlow && !appointment));
+      return { ...item, tokens: priced, heldTokens: consentNeeded ? heldTokens || 0 : null, priceChanged: consentNeeded && !priced.eq(heldTokens || 0) };
+    }),
+    payment: presentPayment(enquiry, direction === "SENT"),
+    timeline: enquiry.events.map((item) => ({
+      id: item.id,
+      type: item.type,
+      detail: item.type === "PROPOSED" ? item.detail : null,
+      actor: !item.actorId ? "System" : item.actorId === userId ? "You" : names[item.actorId] || "Admin",
+      createdAt: item.createdAt,
+    })),
     appointment: appointment && {
       id: appointment.id,
       status: appointment.status,
@@ -98,17 +178,14 @@ function present(enquiry: Enquiry, userId: string, unreadMessages: number) {
       isFreeIntro: appointment.isFreeIntro,
       paymentRequired: appointment.paymentRequired,
       tokenPrice: appointment.tokenPrice,
-      paymentStatus: appointment.payment?.status || null,
-      paid,
-      payout:
-        appointment.payment && direction === "RECEIVED"
-          ? {
-              total: appointment.payment.amount,
-              feePercent: appointment.payment.feePercent,
-              platformAmount: appointment.payment.platformAmount,
-              providerAmount: appointment.payment.providerAmount,
-            }
-          : null,
+      paymentStatus: payment?.status || null,
+      paid: Boolean(payment && payment.status !== "REFUNDED"),
+      confirmation: {
+        confirmedAt: appointment.confirmedAt,
+        confirmedBy: appointment.confirmedBy,
+        dueAt: appointment.confirmationDueAt,
+        canConfirm: direction === "SENT" && appointment.status === "COMPLETED" && !appointment.confirmedAt && !payment?.disputedAt,
+      },
       callPath: `/marketplace/appointments/${appointment.id}/join`,
       joinOpensAt: opensAt,
       joinClosesAt: closesAt,
@@ -127,6 +204,7 @@ async function unreadByEnquiry(userId: string, enquiryIds: string[]) {
 
 export const listInquiries = handled(async (req, res) => {
   const userId = currentUser(req);
+  await sweepQuietly(userId);
   const box = req.query.box === "received" ? "received" : "sent";
   const where: Prisma.MarketplaceEnquiryWhereInput =
     box === "sent" ? { userId } : { practitioner: { userId } };
@@ -151,6 +229,7 @@ export const listInquiries = handled(async (req, res) => {
 
 export const getInquiry = handled(async (req, res) => {
   const userId = currentUser(req);
+  await sweepQuietly(userId);
   const enquiry = await findThread(userId, String(req.params.inquiryId));
   const unread = await unreadByEnquiry(userId, [enquiry.id]);
   res.json({ inquiry: present(enquiry, userId, unread.get(enquiry.id) || 0), freeIntroMinutes: FREE_INTRO_MINUTES });
@@ -172,8 +251,11 @@ export const listMessages = handled(async (req, res) => {
     orderBy: { createdAt: "desc" },
     take: 200,
   });
+  const therapistId = enquiry.practitioner.userId;
+  if (userId === therapistId) await markSeen(userId);
   res.setHeader("Cache-Control", "no-store");
   res.json({
+    therapistOnline: userId === therapistId ? null : await isOnline(therapistId),
     messages: rows.reverse().map((row) => ({
       id: row.id,
       mine: row.senderId === userId,
@@ -233,42 +315,45 @@ export const sendMessage = handled(async (req, res) => {
   res.status(201).json({ message: { id: message.id, mine: true, body, createdAt: message.createdAt, readAt: null } });
 });
 
-export const payInquirySession = handled(async (req, res) => {
+async function respond(req: AuthRequest, res: Response, action: (userId: string, id: string) => Promise<unknown>) {
   const userId = currentUser(req);
   const enquiry = await findThread(userId, String(req.params.inquiryId));
-  if (!enquiry.appointment) throw new PlatformError(409, "SESSION_NOT_CONFIRMED", "There is no confirmed session to pay for.");
-  await paySession(userId, enquiry.appointment.id);
-  res.status(201).json({ inquiry: present(await findThread(userId, enquiry.id), userId, 0) });
+  await action(userId, enquiry.id);
+  res.json({ inquiry: present(await findThread(userId, enquiry.id), userId, 0) });
+}
+
+export const payInquirySession = handled(async (req, res) => {
+  await respond(req, res, async (userId, id) => {
+    const enquiry = await findThread(userId, id);
+    if (!enquiry.appointment) throw new PlatformError(409, "SESSION_NOT_CONFIRMED", "There is no confirmed session to pay for.");
+    await paySession(userId, enquiry.appointment.id);
+  });
+});
+
+export const acceptInquiry = handled(async (req, res) => {
+  await respond(req, res, (userId, id) => acceptBooking(userId, id, { proposalId: req.body?.proposalId, expectedTokens: req.body?.expectedTokens }));
+});
+
+export const proposeInquiryTime = handled(async (req, res) => {
+  await respond(req, res, (userId, id) => proposeTime(userId, id, req.body));
+});
+
+export const declineInquiryProposal = handled(async (req, res) => {
+  await respond(req, res, (userId, id) => declineProposal(userId, id, String(req.params.proposalId), req.body?.reason));
+});
+
+export const declineInquiry = handled(async (req, res) => {
+  await respond(req, res, (userId, id) => declineRequest(userId, id, req.body?.reason));
 });
 
 export const cancelInquirySession = handled(async (req, res) => {
-  const userId = currentUser(req);
-  const enquiry = await findThread(userId, String(req.params.inquiryId));
-  await serializable(async (tx) => {
-    const appointment = await tx.appointment.findUnique({ where: { enquiryId: enquiry.id }, include: { payment: true } });
-    if (!appointment || appointment.status !== "CONFIRMED") {
-      throw new PlatformError(409, "SESSION_NOT_CONFIRMED", "Only a confirmed session can be cancelled.");
-    }
-    if (appointment.scheduledStart.getTime() <= Date.now()) {
-      throw new PlatformError(409, "SESSION_STARTED", "A session cannot be cancelled after its start time.");
-    }
-    if (appointment.payment) await refundPayment(tx, appointment.payment.id);
-    await tx.appointment.update({ where: { id: appointment.id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
-    await tx.sessionProposal.updateMany({
-      where: { enquiryId: enquiry.id, status: "PENDING" },
-      data: { status: "SUPERSEDED", respondedAt: new Date() },
-    });
-    await tx.marketplaceEnquiry.update({ where: { id: enquiry.id }, data: { status: "CLOSED", closedAt: new Date() } });
-    await tx.notification.create({
-      data: {
-        userId: enquiry.userId === userId ? enquiry.practitioner.userId : enquiry.userId,
-        type: "SESSION_CONFIRMED",
-        title: "Session cancelled",
-        message: "A scheduled session was cancelled. Any tokens held for it have been returned.",
-        entityType: "MARKETPLACE_ENQUIRY",
-        entityId: enquiry.id,
-      },
-    });
-  });
-  res.json({ inquiry: present(await findThread(userId, enquiry.id), userId, 0) });
+  await respond(req, res, (userId, id) => cancelBooking(userId, id));
+});
+
+export const confirmInquirySession = handled(async (req, res) => {
+  await respond(req, res, (userId, id) => confirmSession(userId, id));
+});
+
+export const disputeInquiry = handled(async (req, res) => {
+  await respond(req, res, (userId, id) => raiseDispute(userId, id, req.body?.reason));
 });

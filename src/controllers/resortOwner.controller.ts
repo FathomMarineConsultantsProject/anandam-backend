@@ -31,7 +31,7 @@ async function ownedProperty(req: AuthRequest) {
 const invalid = (res: Response, fields: string[]) => res.status(422).json({ status: "error", code: "VALIDATION_FAILED", fields, message: "Complete the required fields before publishing." });
 const validUrl = (v: string) => { try { const url = new URL(v); return ["https:", "http:"].includes(url.protocol); } catch { return false; } };
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const propertyTypes = ["RESORT", "WELLNESS_CENTRE", "YOGA_CENTRE", "AYURVEDA_CENTRE", "MEDITATION_CENTRE", "SPA", "NATURE_RESORT", "FITNESS_CENTRE", "OTHER"];
+const propertyTypes = ["HOME", "HOTEL", "ASHRAM", "RESORT", "WELLNESS_CENTRE", "YOGA_CENTRE", "AYURVEDA_CENTRE", "MEDITATION_CENTRE", "SPA", "NATURE_RESORT", "FITNESS_CENTRE", "OTHER"];
 const amenityGroups: Record<string, string[]> = {
   BASIC: ["WIFI", "PARKING", "AIR_CONDITIONING", "HOUSEKEEPING", "LAUNDRY_SERVICE"],
   PROPERTY_FEATURES: ["SWIMMING_POOL", "RESTAURANT", "GARDEN", "LIBRARY", "RELAXATION_LOUNGE", "OUTDOOR_SPACE"],

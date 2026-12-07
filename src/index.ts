@@ -96,6 +96,7 @@ import resortOwnerRoutes from "./routes/resortOwner.route";
 import resortPublicRoutes from "./routes/resortPublic.route";
 import experienceRoutes from "./routes/experience.route";
 import invitationRoutes from "./routes/invitation.route";
+import familyRoutes from "./routes/family.route";
 
 
 // ======================================================
@@ -117,7 +118,11 @@ import {
   PsychometricError,
 } from "./services/psychometric.service";
 import inquiryRoutes from "./routes/inquiry.route";
+import presenceRoutes from "./routes/presence.route";
 import platformRoutes from "./routes/platform.route";
+import bookingRoutes from "./routes/booking.route";
+import earningsRoutes from "./routes/earnings.route";
+import cronRoutes from "./routes/cron.route";
 import { revealEncryptedFields } from "./utils/messageCrypto";
 
 
@@ -202,10 +207,15 @@ app.use(
 app.use("/api/resort-owner", resortOwnerRoutes);
 app.use("/api/resorts", resortPublicRoutes);
 app.use("/api/platform", platformRoutes);
-app.use("/api/inquiries", authenticateToken, requireSiteAccess, inquiryRoutes);
+app.use("/api/inquiries", authenticateToken, inquiryRoutes);
+app.use("/api/bookings", authenticateToken, requireSiteAccess, bookingRoutes);
+app.use("/api/earnings", earningsRoutes);
+app.use("/api/presence", authenticateToken, presenceRoutes);
+app.use("/api/cron", cronRoutes);
 // Member-created experience stories: USER, PRACTITIONER, RESORT_OWNER.
 app.use("/api/experiences", experienceRoutes);
 app.use("/api/invitations", invitationRoutes);
+app.use("/api/family", familyRoutes);
 
 // ======================================================
 // PROFILE
@@ -487,7 +497,6 @@ app.use(
 app.use(
   "/api/video",
   authenticateToken,
-  requireSiteAccess,
   videoCallRoutes
 );
 

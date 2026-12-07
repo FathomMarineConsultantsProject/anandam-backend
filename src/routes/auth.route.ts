@@ -2,7 +2,10 @@ import { Router } from "express";
 
 import {
   registerUser,
+  verifyRegistration,
   loginUser,
+  verifyLogin,
+  resendOtp,
   refreshAccessToken,
   logoutUser,
 
@@ -26,8 +29,26 @@ router.post(
 
 
 router.post(
+  "/register/verify",
+  verifyRegistration
+);
+
+
+router.post(
   "/login",
   loginUser
+);
+
+
+router.post(
+  "/login/verify",
+  verifyLogin
+);
+
+
+router.post(
+  "/otp/resend",
+  resendOtp
 );
 
 

@@ -1,7 +1,10 @@
-import nodemailer from "nodemailer";
+import fs from "fs";
+import path from "path";
+import { randomBytes } from "crypto";
+import nodemailer, { type SendMailOptions } from "nodemailer";
 
 
-const transporter = nodemailer.createTransport({
+const smtp = nodemailer.createTransport({
   host: process.env.SMTP_HOST,
   port: Number(process.env.SMTP_PORT || 465),
   secure: process.env.SMTP_SECURE === "true",
@@ -11,6 +14,38 @@ const transporter = nodemailer.createTransport({
     pass: process.env.SMTP_PASS,
   },
 });
+
+const capture = nodemailer.createTransport({ jsonTransport: true });
+
+
+function outboxDirectory() {
+  if (process.env.NODE_ENV === "production") return null;
+  return process.env.MAIL_OUTBOX_DIR || null;
+}
+
+
+export function mailAvailable() {
+  return Boolean(outboxDirectory() || process.env.SMTP_HOST);
+}
+
+
+const transporter = {
+  async sendMail(options: SendMailOptions) {
+    const directory = outboxDirectory();
+
+    if (!directory) {
+      return smtp.sendMail(options);
+    }
+
+    const info = await capture.sendMail(options);
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(
+      path.join(directory, `${Date.now()}-${randomBytes(4).toString("hex")}.json`),
+      String(info.message)
+    );
+    return info;
+  },
+};
 
 
 const MAIL_TIME_ZONE =
@@ -333,4 +368,77 @@ export async function sendPsychometricResultEmail({
 
 
   return info;
+}
+
+
+const frame = (title: string, body: string) => `
+  <div style="max-width: 520px; margin: 0 auto; padding: 32px; font-family: Arial, Helvetica, sans-serif; color: #20283A; background: #FCF9F5; border-radius: 12px;">
+    <h2 style="margin-bottom: 16px; color: #712E1E;">${escapeHtml(title)}</h2>
+    ${body}
+    <hr style="margin: 28px 0; border: none; border-top: 1px solid #E5E5E5;" />
+    <p style="font-size: 12px; color: #8897AD;">Anandum by Fathom</p>
+  </div>
+`;
+
+
+export async function sendLoginCodeEmail(email: string, code: string, minutes: number) {
+  return transporter.sendMail({
+    from: process.env.SMTP_FROM,
+    to: email,
+    subject: "Your Anandum sign-in code",
+    text: `Your Anandum sign-in code is ${code}. It expires in ${minutes} minutes. If this wasn't you, change your password.`,
+    html: frame("Confirm your sign-in", `
+      <p>Use this code to finish signing in:</p>
+      <div style="margin: 28px 0; font-size: 34px; font-weight: 700; letter-spacing: 10px; color: #712E1E;">${escapeHtml(code)}</div>
+      <p>This code expires in <strong>${minutes} minutes</strong> and works once.</p>
+      <p>If you didn't try to sign in, you can ignore this email, and we suggest changing your password.</p>
+    `),
+  });
+}
+
+
+export async function sendSignupCodeEmail(email: string, code: string, minutes: number) {
+  return transporter.sendMail({
+    from: process.env.SMTP_FROM,
+    to: email,
+    subject: "Verify your email for Anandum",
+    text: `Your Anandum verification code is ${code}. It expires in ${minutes} minutes.`,
+    html: frame("Verify your email", `
+      <p>Use this code to finish creating your Anandum account:</p>
+      <div style="margin: 28px 0; font-size: 34px; font-weight: 700; letter-spacing: 10px; color: #712E1E;">${escapeHtml(code)}</div>
+      <p>This code expires in <strong>${minutes} minutes</strong> and works once.</p>
+      <p>If you didn't ask for this, you can ignore this email.</p>
+    `),
+  });
+}
+
+
+export async function sendAccountExistsEmail(email: string) {
+  return transporter.sendMail({
+    from: process.env.SMTP_FROM,
+    to: email,
+    subject: "You already have an Anandum account",
+    text: "Someone tried to create an Anandum account with this email, but you already have one. Sign in, or use Forgot password if you can't remember it. If this wasn't you, no action is needed.",
+    html: frame("You already have an account", `
+      <p>Someone tried to create an Anandum account with this email address, but you already have one.</p>
+      <p>Sign in, or choose <strong>Forgot password</strong> if you can't remember your password.</p>
+      <p>If this wasn't you, no action is needed.</p>
+    `),
+  });
+}
+
+export async function sendFamilyInviteEmail(email: string, input: { inviter: string; family: string; relation: string; path: string }) {
+  const origin = (process.env.FRONTEND_URL || "https://anandam-frontend-nine.vercel.app").replace(/\/$/, "");
+  const link = origin + input.path;
+  return transporter.sendMail({
+    from: process.env.SMTP_FROM,
+    to: email,
+    subject: `${input.inviter} invited you to join their family on Anandüm`,
+    text: `${input.inviter} invited you to join "${input.family}" on Anandüm as ${input.relation}.\n\nJoin here: ${link}\n\nThe link works for 14 days. If you don't know ${input.inviter}, ignore this email.`,
+    html: frame("Join a family on Anandüm", `
+      <p><strong>${escapeHtml(input.inviter)}</strong> invited you to join <strong>${escapeHtml(input.family)}</strong> on Anandüm.</p>
+      <p><a href="${link}">Join the family</a></p>
+      <p>The link works for 14 days. If you don't know ${escapeHtml(input.inviter)}, ignore this email.</p>
+    `),
+  });
 }

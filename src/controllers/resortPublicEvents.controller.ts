@@ -65,16 +65,34 @@ export async function listPublishedResortEvents(req: Request, res: Response) {
       res.status(400).json({ message: "date must be a valid YYYY-MM-DD date." });
       return;
     }
-    if (requestedType && !Object.values(ResortEventType).includes(requestedType as ResortEventType)) {
+    const types = optionalQuery(req.query.types, 200).split(",").filter(Boolean);
+    const guests = wholeNumber(req.query.guests, 0, 0, 10000);
+    const maxPrice = Math.max(0, Number(req.query.maxPrice) || 0);
+    const basis = optionalQuery(req.query.basis, 20);
+    const stayIncluded = req.query.accommodation === "true";
+
+    if ([...types, requestedType].some((value) => value && !Object.values(ResortEventType).includes(value as ResortEventType))) {
       res.status(400).json({ message: "Invalid event type." });
       return;
     }
 
+    if (basis && !["FREE", "PER_PERSON", "PER_PACKAGE"].includes(basis)) {
+      res.status(400).json({ message: "Invalid pricing basis." });
+      return;
+    }
+
     const now = new Date();
+    const extra: Prisma.ResortEventWhereInput[] = [
+      ...(guests ? [{ OR: [{ maxParticipants: null }, { maxParticipants: { gte: guests } }] }] : []),
+      ...(maxPrice ? [{ OR: [{ pricingType: "FREE" as const }, { currency: "INR", price: { lte: maxPrice } }] }] : []),
+    ];
     const where: Prisma.ResortEventWhereInput = {
       ...publicOnly(),
       ...(childrenOnly ? { childrenDetails: { isNot: null } } : {}),
-      ...(requestedType ? { listingType: requestedType as ResortEventType } : {}),
+      ...(requestedType ? { listingType: requestedType as ResortEventType } : types.length ? { listingType: { in: types as ResortEventType[] } } : {}),
+      ...(basis ? { pricingType: basis as "FREE" | "PER_PERSON" | "PER_PACKAGE" } : {}),
+      ...(stayIncluded ? { accommodationIncluded: true } : {}),
+      ...(extra.length ? { AND: extra } : {}),
       ...(city ? {
         property: { is: {
           status: ResortPropertyStatus.PUBLISHED,

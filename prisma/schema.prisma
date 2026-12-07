@@ -37,6 +37,7 @@ enum SessionProposalStatus {
   ACCEPTED
   DECLINED
   SUPERSEDED
+  EXPIRED
 }
 
 enum AppointmentStatus {
@@ -62,6 +63,10 @@ enum NotificationType {
   PROPOSAL_DECLINED
   NEW_MESSAGE
   SESSION_PAYMENT
+  SESSION_CANCELLED
+  REQUEST_EXPIRED
+  PAYMENT_REFUNDED
+  PAYOUT_UPDATE
 }
 
 // ======================================================
@@ -128,11 +133,13 @@ enum PsychometricSectionCode {
 
 // USERS
 model User {
-  id           String   @id @default(uuid())
-  email        String   @unique
-  passwordHash String
-  fullName     String
-  role         UserRole @default(USER)
+  id               String        @id @default(uuid())
+  familiesOwned    Family[]      @relation("FamilyOwner")
+  familyMembership FamilyMember?
+  email            String        @unique
+  passwordHash     String
+  fullName         String
+  role             UserRole      @default(USER)
 
   // Maritime details
   rank          String?
@@ -178,9 +185,9 @@ model User {
 
   sentMarketplaceInvitations     MarketplaceInvitation[] @relation("InviteSender")
   receivedMarketplaceInvitations MarketplaceInvitation[] @relation("InviteRecipient")
-  socialConnections    SocialConnection[]
-  wellbeingSubmissions WellbeingSubmission[]
-  blogs                Blog[]
+  socialConnections              SocialConnection[]
+  wellbeingSubmissions           WellbeingSubmission[]
+  blogs                          Blog[]
 
   // Journal
   journalEntries JournalEntry[]
@@ -192,18 +199,22 @@ model User {
 
   // Marketplace
   marketplaceExperiences MarketplaceExperience[]
-  resortOwnerProfile   ResortOwnerProfile?
-  practitionerProfile  PractitionerProfile?
-  marketplaceEnquiries MarketplaceEnquiry[] @relation("EnquiryUser")
-  appointmentsAsUser   Appointment[]        @relation("AppointmentUser")
+  resortOwnerProfile     ResortOwnerProfile?
+  practitionerProfile    PractitionerProfile?
+  marketplaceEnquiries   MarketplaceEnquiry[]    @relation("EnquiryUser")
+  appointmentsAsUser     Appointment[]           @relation("AppointmentUser")
 
   createdAt             DateTime                @default(now())
   updatedAt             DateTime                @updatedAt
   FitnessWorkoutSession FitnessWorkoutSession[]
 
-  sessionMessages      SessionMessage[]
-  paymentsMade         MarketplacePayment[]        @relation("PaymentPayer")
-  paymentsEarned       MarketplacePayment[]        @relation("PaymentProvider")
+  sessionMessages SessionMessage[]
+  paymentsMade    MarketplacePayment[] @relation("PaymentPayer")
+  paymentsEarned  MarketplacePayment[] @relation("PaymentProvider")
+
+  payoutRequests PayoutRequest[]
+
+  moodPromptState MoodPromptState?
 }
 
 // MARKETPLACE
@@ -279,6 +290,9 @@ model PractitionerProfile {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  schedule PractitionerSchedule?
+  services PractitionerService[]
 
   @@index([approvalStatus, isVisible])
   @@index([practitionerType])
@@ -392,11 +406,23 @@ model MarketplaceEnquiry {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([userId, status, updatedAt])
-  @@index([practitionerId, status, updatedAt])
-
   freeIntro Boolean          @default(false)
   messages  SessionMessage[]
+
+  bookingFlow    Boolean             @default(false)
+  expiresAt      DateTime?
+  serviceId      String?
+  serviceName    String?
+  quotedTokens   Decimal?            @db.Decimal(14, 6)
+  idempotencyKey String?
+  closedReason   String?
+  events         BookingEvent[]
+  payment        MarketplacePayment?
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, status, updatedAt])
+  @@index([practitionerId, status, updatedAt])
+  @@index([status, expiresAt])
 }
 
 model SessionProposal {
@@ -429,6 +455,8 @@ model SessionProposal {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  expiresAt DateTime?
 
   @@index([enquiryId, status])
   @@index([proposedStart])
@@ -467,6 +495,10 @@ model Appointment {
 
   completedAt DateTime?
 
+  confirmedAt       DateTime?
+  confirmedBy       String?
+  confirmationDueAt DateTime?
+
   livekitRoomName      String?   @unique
   callStartedAt        DateTime?
   callEndedAt          DateTime?
@@ -476,13 +508,13 @@ model Appointment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([userId, status, scheduledStart])
-  @@index([practitionerId, status, scheduledStart])
-
   isFreeIntro     Boolean             @default(false)
   paymentRequired Boolean             @default(false)
   tokenPrice      Decimal?            @db.Decimal(14, 6)
   payment         MarketplacePayment?
+
+  @@index([userId, status, scheduledStart])
+  @@index([practitionerId, status, scheduledStart])
 }
 
 // MOOD AND WELLNESS
@@ -2109,64 +2141,63 @@ model ResortRoomBlock {
 // Children's event fields are kept in a separate 1-to-1 table so existing
 // events and resort management tables are unchanged.
 model ResortChildrenEventDetails {
-  eventId                         String      @id
-  event                           ResortEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  ageGroups                       String[]    @default([])
-  minimumAge                      Int?
-  maximumAge                      Int?
-  guardianPolicy                  String?
-  maxAccompanyingAdultsPerChild   Int?
-  guardianParticipationIncluded   Boolean?
-  additionalAdultPrice            Decimal?    @db.Decimal(12, 2)
-  childrenPerPackage              Int?
-  guardianInstructions            String?     @db.Text
-  createdAt                       DateTime    @default(now())
-  updatedAt                       DateTime    @updatedAt
+  eventId                       String      @id
+  event                         ResortEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  ageGroups                     String[]    @default([])
+  minimumAge                    Int?
+  maximumAge                    Int?
+  guardianPolicy                String?
+  maxAccompanyingAdultsPerChild Int?
+  guardianParticipationIncluded Boolean?
+  additionalAdultPrice          Decimal?    @db.Decimal(12, 2)
+  childrenPerPackage            Int?
+  guardianInstructions          String?     @db.Text
+  createdAt                     DateTime    @default(now())
+  updatedAt                     DateTime    @updatedAt
 }
 
 // ======================================================
 // MARKETPLACE EXPERIENCES: user/practitioner/resort owner stories
 // ======================================================
 model MarketplaceExperience {
-  id                  String   @id @default(uuid())
+  id                  String    @id @default(uuid())
   authorId            String
-  author              User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  author              User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
   authorName          String
   authorPhotoUrl      String?
   authorPhotoPathname String?
   placeVisited        String
   city                String
-  visitType           String   @default("DAY_VISIT")
-  reasonForVisit      String   @db.Text
+  visitType           String    @default("DAY_VISIT")
+  reasonForVisit      String    @db.Text
   timeSpent           String
-  currency            String   @default("INR")
-  amountSpent         Decimal? @db.Decimal(12, 2)
+  currency            String    @default("INR")
+  amountSpent         Decimal?  @db.Decimal(12, 2)
   rating              Int?
   title               String
-  body                String   @db.Text
+  body                String    @db.Text
   // Maximum four images, as verified in the API.
-  photos              Json     @default("[]")
-  likedBy             String[] @default([])
+  photos              Json      @default("[]")
+  likedBy             String[]  @default([])
   // DRAFT / PUBLISHED
-  status              String   @default("DRAFT")
+  status              String    @default("DRAFT")
   publishedAt         DateTime?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   @@index([status, publishedAt])
   @@index([authorId, updatedAt])
   @@index([city, publishedAt])
 }
 
-
 // Member-to-member invitation preparation. External mail/WhatsApp/SMS delivery is NOT confirmed by this record.
 model MarketplaceInvitation {
-  id              String   @id @default(uuid())
+  id              String    @id @default(uuid())
   senderId        String
-  sender          User     @relation("InviteSender", fields: [senderId], references: [id], onDelete: Cascade)
+  sender          User      @relation("InviteSender", fields: [senderId], references: [id], onDelete: Cascade)
   recipientUserId String?
-  recipientUser   User?    @relation("InviteRecipient", fields: [recipientUserId], references: [id], onDelete: SetNull)
-  inviteToken     String   @unique
+  recipientUser   User?     @relation("InviteRecipient", fields: [recipientUserId], references: [id], onDelete: SetNull)
+  inviteToken     String    @unique
   kind            String
   channel         String
   recipientName   String?
@@ -2176,11 +2207,11 @@ model MarketplaceInvitation {
   specialty       String?
   relationship    String?
   tone            String
-  message         String   @db.Text
-  status          String   @default("PREPARED")
+  message         String    @db.Text
+  status          String    @default("PREPARED")
   acceptedAt      DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@index([senderId, createdAt])
   @@index([recipientUserId, status])
@@ -2200,6 +2231,13 @@ model PlatformSetting {
   freeIntroScope     String   @default("ACCOUNT")
   updatedById        String?
   updatedAt          DateTime @updatedAt
+
+  confirmationHours             Int     @default(24)
+  proposalHours                 Int     @default(24)
+  freeCancellationHours         Int     @default(24)
+  lateCancellationRefundPercent Decimal @default(100) @db.Decimal(5, 2)
+  earningsClearanceHours        Int     @default(72)
+  minimumPayoutTokens           Decimal @default(1) @db.Decimal(14, 6)
 }
 
 model SessionMessage {
@@ -2219,8 +2257,10 @@ model SessionMessage {
 model MarketplacePayment {
   id             String                   @id @default(uuid())
   status         MarketplacePaymentStatus @default(HELD)
-  appointmentId  String                   @unique
-  appointment    Appointment              @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  appointmentId  String?                  @unique
+  appointment    Appointment?             @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  enquiryId      String?                  @unique
+  enquiry        MarketplaceEnquiry?      @relation(fields: [enquiryId], references: [id], onDelete: Restrict)
   payerId        String
   payer          User                     @relation("PaymentPayer", fields: [payerId], references: [id], onDelete: Restrict)
   providerUserId String
@@ -2234,7 +2274,211 @@ model MarketplacePayment {
   createdAt      DateTime                 @default(now())
   updatedAt      DateTime                 @updatedAt
 
+  tokenRateInr          Decimal   @default(100) @db.Decimal(10, 2)
+  refundedAmount        Decimal   @default(0) @db.Decimal(14, 6)
+  destination           String    @default("EARNINGS")
+  availableAt           DateTime?
+  disputedAt            DateTime?
+  disputeReason         String?
+  freeCancellationHours Int       @default(0)
+  lateRefundPercent     Decimal   @default(100) @db.Decimal(5, 2)
+
   @@index([status, createdAt])
   @@index([payerId, createdAt])
   @@index([providerUserId, createdAt])
+}
+
+enum PayoutStatus {
+  REQUESTED
+  APPROVED
+  PAID
+  REJECTED
+  FAILED
+}
+
+model PractitionerSchedule {
+  practitionerId       String              @id
+  practitioner         PractitionerProfile @relation(fields: [practitionerId], references: [id], onDelete: Cascade)
+  timeZone             String
+  bufferBeforeMinutes  Int                 @default(0)
+  bufferAfterMinutes   Int                 @default(0)
+  minNoticeMinutes     Int                 @default(120)
+  horizonDays          Int                 @default(60)
+  startIntervalMinutes Int?
+  rules                Json                @default("[]")
+  overrides            Json                @default("[]")
+  updatedAt            DateTime            @updatedAt
+}
+
+model PractitionerService {
+  id              String              @id @default(uuid())
+  practitionerId  String
+  practitioner    PractitionerProfile @relation(fields: [practitionerId], references: [id], onDelete: Cascade)
+  name            String
+  durationMinutes Int
+  priceInr        Decimal             @db.Decimal(10, 2)
+  active          Boolean             @default(true)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@index([practitionerId, active])
+}
+
+model BookingEvent {
+  id        String             @id @default(uuid())
+  enquiryId String
+  enquiry   MarketplaceEnquiry @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  actorId   String?
+  type      String
+  detail    String?
+  createdAt DateTime           @default(now())
+
+  @@index([enquiryId, createdAt])
+}
+
+model PayoutRequest {
+  id               String       @id @default(uuid())
+  userId           String
+  user             User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  status           PayoutStatus @default(REQUESTED)
+  amount           Decimal      @db.Decimal(14, 6)
+  tokenRateInr     Decimal      @db.Decimal(10, 2)
+  amountInr        Decimal      @db.Decimal(14, 2)
+  details          String       @db.Text
+  idempotencyKey   String
+  paymentReference String?      @unique
+  note             String?
+  reviewedById     String?
+  reviewedAt       DateTime?
+  paidAt           DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@unique([userId, idempotencyKey])
+  @@index([status, createdAt])
+}
+
+model MarketplaceLedgerEntry {
+  id        String   @id @default(uuid())
+  type      String
+  userId    String
+  paymentId String?
+  payoutId  String?
+  actorId   String?
+  tokens    Decimal  @db.Decimal(14, 6)
+  createdAt DateTime @default(now())
+
+  @@index([paymentId, createdAt])
+  @@index([payoutId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid())
+  actorId    String
+  action     String
+  targetType String
+  targetId   String
+  reason     String
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now())
+
+  @@index([targetType, targetId, createdAt])
+  @@index([createdAt])
+}
+
+model UserPresence {
+  userId     String   @id
+  lastSeenAt DateTime
+}
+
+model MoodPromptState {
+  userId         String   @id
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastPromptedAt DateTime
+  updatedAt      DateTime @updatedAt
+}
+
+model AuthOtp {
+  id                String    @id @default(uuid())
+  purpose           String
+  email             String
+  userId            String?
+  codeHash          String
+  payload           String?
+  expiresAt         DateTime
+  attempts          Int       @default(0)
+  resendCount       Int       @default(0)
+  resendAvailableAt DateTime
+  consumedAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  @@index([email, purpose, createdAt])
+  @@index([expiresAt])
+}
+
+model AuthThrottle {
+  key     String   @id
+  count   Int      @default(0)
+  resetAt DateTime
+}
+
+model Family {
+  id        String         @id @default(uuid())
+  name      String
+  ownerId   String
+  owner     User           @relation("FamilyOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  members   FamilyMember[]
+  invites   FamilyInvite[]
+  transfers FamilyTransfer[]
+
+  @@index([ownerId])
+}
+
+model FamilyMember {
+  id       String   @id @default(uuid())
+  familyId String
+  family   Family   @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  userId   String   @unique
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  relation String
+  role     String   @default("MEMBER")
+  canSendTokens Boolean @default(false)
+  canInvite     Boolean @default(false)
+  joinedAt DateTime @default(now())
+
+  @@index([familyId])
+}
+
+model FamilyInvite {
+  id           String    @id @default(uuid())
+  familyId     String
+  family       Family    @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  invitedById  String
+  email        String?
+  relation     String
+  token        String    @unique
+  status       String    @default("PENDING")
+  expiresAt    DateTime
+  acceptedById String?
+  acceptedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([familyId, status])
+}
+
+model FamilyTransfer {
+  id         String   @id @default(uuid())
+  familyId   String
+  family     Family   @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  fromUserId String
+  toUserId   String
+  amount     Decimal  @db.Decimal(14, 6)
+  note       String?
+  createdAt  DateTime @default(now())
+
+  @@index([familyId, createdAt])
 }

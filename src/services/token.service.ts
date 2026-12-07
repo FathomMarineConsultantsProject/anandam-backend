@@ -311,6 +311,7 @@ export async function creditTokensInTransaction(
     featureKey,
     referenceId,
     reason,
+    source = TokenTransactionSource.SYSTEM,
     refund = false,
   }: DebitTokensInput & { refund?: boolean }
 ) {
@@ -328,7 +329,7 @@ export async function creditTokensInTransaction(
     data: {
       userId,
       type: refund ? TokenTransactionType.REFUND : TokenTransactionType.CREDIT,
-      source: refund ? TokenTransactionSource.REFUND : TokenTransactionSource.SYSTEM,
+      source: refund ? TokenTransactionSource.REFUND : source,
       amount: creditAmount,
       balanceBefore: current.balance,
       balanceAfter: updated.balance,

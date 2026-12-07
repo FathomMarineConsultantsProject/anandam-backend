@@ -55,6 +55,8 @@ export const getMyAppointments = async (
               user: {
                 select: {
                   fullName: true,
+                  avatarMode: true,
+                  avatarId: true,
                 },
               },
             },
@@ -138,6 +140,8 @@ export const getMyAppointmentById = async (
               user: {
                 select: {
                   fullName: true,
+                  avatarMode: true,
+                  avatarId: true,
                 },
               },
             },

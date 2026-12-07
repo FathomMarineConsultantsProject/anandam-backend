@@ -34,6 +34,15 @@ const parseOptionalDate = (
 
 // ======================================================
 // UPDATE PROFILE
+function withPhoto<T extends { role: string; avatarMode: string; practitionerProfile: { profileImageUrl: string | null } | null }>(user: T) {
+  const { practitionerProfile, ...data } = user;
+  if (data.role !== "PRACTITIONER") return data;
+  const photo = practitionerProfile?.profileImageUrl || null;
+  const shown = data.avatarMode !== "AVATAR" ? photo : null;
+  return { ...data, hasPhoto: Boolean(photo), ...(shown ? { profileImage: shown } : {}) };
+}
+
+
 // ======================================================
 
 export const updateProfile = async (
@@ -208,13 +217,17 @@ export const updateProfile = async (
         updatedAt: true,
 
         role: true,
+
+        practitionerProfile: {
+          select: { profileImageUrl: true },
+        },
       },
     });
 
     return res.status(200).json({
       status: "success",
       message: "Profile updated successfully",
-      data: updatedUser,
+      data: withPhoto(updatedUser),
     });
 
   } catch (error) {
@@ -306,18 +319,9 @@ export const getMyProfile = async (
       });
     }
 
-    const { practitionerProfile, ...data } = userProfile;
-
-    // The header shows a practitioner's uploaded photo.
-    const profileImage =
-      data.role === "PRACTITIONER" &&
-      data.avatarMode !== "AVATAR"
-        ? practitionerProfile?.profileImageUrl || null
-        : null;
-
     return res.status(200).json({
       status: "success",
-      data: profileImage ? { ...data, profileImage } : data,
+      data: withPhoto(userProfile),
     });
 
   } catch (error) {

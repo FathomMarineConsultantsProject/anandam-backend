@@ -20,9 +20,9 @@ import {
 import {
   JOIN_EARLY_MINUTES,
   JOIN_LATE_MINUTES,
-  releasePayment,
   serializable,
 } from "../services/platform.service";
+import { recordCallEnd } from "../services/booking.service";
 
 
 const prisma =
@@ -919,33 +919,15 @@ export const endVideoCall = async (
 
 
     const updatedAppointment =
-      await serializable(async (tx) => {
-        const completed = await tx.appointment.update({
-        where: {
-          id:
-            appointment.id,
-        },
-
-        data: {
-          callStartedAt:
-            startedAt,
-
-          callEndedAt:
-            endedAt,
-
-          completedAt:
-            endedAt,
-
-          status:
-            "COMPLETED",
-        },
-        });
-        if (completed.userJoinedAt && completed.practitionerJoinedAt) {
-          const payment = await tx.marketplacePayment.findUnique({ where: { appointmentId: completed.id } });
-          if (payment) await releasePayment(tx, payment.id);
-        }
-        return completed;
-      });
+      await serializable((tx) =>
+        recordCallEnd(
+          tx,
+          appointment.id,
+          startedAt,
+          endedAt,
+          userId
+        )
+      );
 
 
     return res.status(200).json({

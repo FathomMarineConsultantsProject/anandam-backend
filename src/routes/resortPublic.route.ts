@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { listPublishedResorts, getPublishedResort } from "../controllers/resortPublic.controller";
+import { listPublishedResorts, getPublishedResort, getPublishedResortContact } from "../controllers/resortPublic.controller";
+import { authenticateToken } from "../middleware/auth.middleware";
 import { listPublishedResortEvents, getPublishedResortEvent } from "../controllers/resortPublicEvents.controller";
 
 const router = Router();
@@ -10,6 +11,7 @@ router.get("/", listPublishedResorts);
 router.get("/events", listPublishedResortEvents);
 router.get("/events/:eventId", getPublishedResortEvent);
 
+router.get("/:slug/contact", authenticateToken, getPublishedResortContact);
 router.get("/:slug", getPublishedResort);
 
 export default router;

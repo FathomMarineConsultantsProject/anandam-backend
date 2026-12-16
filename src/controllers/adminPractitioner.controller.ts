@@ -140,7 +140,7 @@ export const listPractitionersForReview = async (
       50
     );
 
-    const where: any = { user: { role: "PRACTITIONER" } };
+    const where: any = { user: { role: "PRACTITIONER", status: { not: "REMOVED" } } };
 
     if (status !== "ALL") {
       where.approvalStatus = status;

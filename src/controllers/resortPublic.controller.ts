@@ -30,6 +30,7 @@ export const listPublishedResorts = async (req: Request, res: Response) => {
     const where: Prisma.ResortPropertyWhereInput = {
       status: ResortPropertyStatus.PUBLISHED,
       onboardingCompleted: true,
+      owner: { user: { status: "ACTIVE" } },
       ...(city ? { city: { equals: city, mode: "insensitive" } } : {}),
       ...(type ? { propertyType: type } : types.length ? { propertyType: { in: types } } : {}),
       ...(amenities.length ? { amenities: { hasEvery: amenities } } : {}),
@@ -47,7 +48,7 @@ export const listPublishedResorts = async (req: Request, res: Response) => {
 export const getPublishedResort = async (req: Request, res: Response) => {
   try {
     const property = await prisma.resortProperty.findFirst({
-      where: { slug: String(req.params.slug), status: ResortPropertyStatus.PUBLISHED, onboardingCompleted: true },
+      where: { slug: String(req.params.slug), status: ResortPropertyStatus.PUBLISHED, onboardingCompleted: true, owner: { user: { status: "ACTIVE" } } },
       select: {
         id: true, slug: true, name: true, resortRating: true, websiteUrl: true, propertyType: true, description: true,
         country: true, addressLine1: true, addressLine2: true, city: true, stateRegion: true, postalCode: true, googleMapsUrl: true,
@@ -65,7 +66,7 @@ export const getPublishedResort = async (req: Request, res: Response) => {
 export const getPublishedResortContact = async (req: Request, res: Response) => {
   try {
     const contact = await prisma.resortProperty.findFirst({
-      where: { slug: String(req.params.slug), status: ResortPropertyStatus.PUBLISHED, onboardingCompleted: true },
+      where: { slug: String(req.params.slug), status: ResortPropertyStatus.PUBLISHED, onboardingCompleted: true, owner: { user: { status: "ACTIVE" } } },
       select: { name: true, contactName: true, enquiryEmail: true, phoneNumber: true },
     });
     if (!contact) return void res.status(404).json({ message: "Resort not found" });

@@ -13,7 +13,7 @@ export const publicPractitionerWhere: Prisma.PractitionerProfileWhereInput = {
   approvalStatus: "APPROVED",
   isVisible: true,
   onboardingCompleted: true,
-  user: { role: "PRACTITIONER" },
+  user: { role: "PRACTITIONER", status: "ACTIVE" },
 };
 
 

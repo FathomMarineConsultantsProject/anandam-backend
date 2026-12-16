@@ -1,5 +1,6 @@
-import { MarketplaceEnquiryStatus, PayoutStatus, PractitionerApprovalStatus, Prisma, UserRole } from "@prisma/client";
+import { MarketplaceEnquiryStatus, PayoutStatus, PractitionerApprovalStatus, Prisma } from "@prisma/client";
 import { sweepQuietly } from "../services/booking.service";
+import { overviewExtras } from "./superadmin/overview";
 import { adminResolvePayment, earningsSummary, presentPayout, transitionPayout } from "../services/earnings.service";
 import { PlatformError, prisma } from "../services/platform.service";
 import { handled } from "../utils/handled";
@@ -29,6 +30,7 @@ const found = <T>(record: T | null) => {
 const page = (rows: unknown[], total: number, current: number) => ({ rows, pagination: { page: current, total, totalPages: Math.ceil(total / LIMIT) } });
 
 const identity = { select: { id: true, fullName: true, email: true } };
+const account = { select: { id: true, fullName: true, email: true, status: true, contactNumber: true, homeCountry: true } };
 const practitionerName = { select: { id: true, slug: true, user: identity } };
 const history = (targetType: string, targetId: string) =>
   prisma.adminAuditLog.findMany({ where: { targetType, targetId }, orderBy: { createdAt: "desc" }, take: 50 });
@@ -38,8 +40,8 @@ const ledgerFor = (where: Prisma.MarketplaceLedgerEntryWhereInput) =>
 export const getOverview = handled(async (_req, res) => {
   await sweepQuietly();
   const [users, practitioners, openRequests, held, released, refunded, disputed, payouts] = await Promise.all([
-    prisma.user.count(),
-    prisma.practitionerProfile.count(),
+    prisma.user.count({ where: { status: { not: "REMOVED" } } }),
+    prisma.practitionerProfile.count({ where: { user: { status: { not: "REMOVED" } } } }),
     prisma.marketplaceEnquiry.count({ where: { status: { in: ["PENDING", "TIME_PROPOSED", "RESCHEDULE_REQUESTED"] } } }),
     prisma.marketplacePayment.aggregate({ where: { status: "HELD" }, _sum: { amount: true }, _count: true }),
     prisma.marketplacePayment.aggregate({ where: { status: "RELEASED" }, _sum: { platformAmount: true, providerAmount: true }, _count: true }),
@@ -48,6 +50,7 @@ export const getOverview = handled(async (_req, res) => {
     prisma.payoutRequest.aggregate({ where: { status: { in: ["REQUESTED", "APPROVED"] } }, _sum: { amount: true }, _count: true }),
   ]);
   res.json({
+    ...(await overviewExtras()),
     users, practitioners, openRequests, disputed,
     held: { count: held._count, tokens: held._sum.amount || 0 },
     released: { count: released._count, platformTokens: released._sum.platformAmount || 0, providerTokens: released._sum.providerAmount || 0 },
@@ -56,46 +59,20 @@ export const getOverview = handled(async (_req, res) => {
   });
 });
 
-export const listUsers = handled(async (req, res) => {
-  const { page: current, skip, take } = paging(req.query);
-  const q = search(req.query);
-  const role = pick(UserRole, req.query.filter);
-  const where: Prisma.UserWhereInput = { ...(q ? person(q) : {}), ...(role ? { role } : {}) };
-  const [rows, total] = await Promise.all([
-    prisma.user.findMany({ where, skip, take, orderBy: { createdAt: "desc" }, select: { id: true, fullName: true, email: true, role: true, createdAt: true, tokenWallet: { select: { balance: true } } } }),
-    prisma.user.count({ where }),
-  ]);
-  res.json(page(rows, total, current));
-});
-
-export const getUser = handled(async (req, res) => {
-  const id = String(req.params.id);
-  const user = found(await prisma.user.findUnique({
-    where: { id },
-    select: {
-      id: true, fullName: true, email: true, role: true, createdAt: true,
-      tokenWallet: { select: { balance: true } },
-      siteAccessPass: { select: { startsAt: true, endsAt: true } },
-      tokenTransactions: { orderBy: { createdAt: "desc" }, take: 30, select: { id: true, type: true, amount: true, balanceAfter: true, featureKey: true, reason: true, createdAt: true } },
-    },
-  }));
-  const [requestsSent, requestsReceived] = await Promise.all([
-    prisma.marketplaceEnquiry.count({ where: { userId: id } }),
-    prisma.marketplaceEnquiry.count({ where: { practitioner: { userId: id } } }),
-  ]);
-  res.json({ record: { ...user, requestsSent, requestsReceived }, audit: await history("USER", id) });
-});
-
 export const listPractitioners = handled(async (req, res) => {
   const { page: current, skip, take } = paging(req.query);
   const q = search(req.query);
   const approvalStatus = pick(PractitionerApprovalStatus, req.query.filter);
-  const where: Prisma.PractitionerProfileWhereInput = { ...(q ? { user: person(q) } : {}), ...(approvalStatus ? { approvalStatus } : {}) };
+  const accountStatus = req.query.status === "SUSPENDED" || req.query.status === "ACTIVE" ? String(req.query.status) : { not: "REMOVED" };
+  const where: Prisma.PractitionerProfileWhereInput = { user: { AND: [{ status: accountStatus }, q ? person(q) : {}] }, ...(approvalStatus ? { approvalStatus } : {}) };
   const [rows, total] = await Promise.all([
-    prisma.practitionerProfile.findMany({ where, skip, take, orderBy: { updatedAt: "desc" }, select: { id: true, slug: true, approvalStatus: true, isVisible: true, sessionPrice: true, currency: true, user: identity } }),
+    prisma.practitionerProfile.findMany({ where, skip, take, orderBy: { updatedAt: "desc" }, select: {
+      id: true, slug: true, approvalStatus: true, isVisible: true, sessionPrice: true, currency: true, createdAt: true, professionalTitle: true, practitionerType: true,
+      user: account, specialties: { select: { specialty: { select: { name: true } } } }, services: { where: { active: true }, select: { name: true } },
+    } }),
     prisma.practitionerProfile.count({ where }),
   ]);
-  res.json(page(rows, total, current));
+  res.json(page(rows.map((row) => ({ ...row, specialties: row.specialties.map((item) => item.specialty.name), services: row.services.map((item) => item.name) })), total, current));
 });
 
 export const getPractitioner = handled(async (req, res) => {
@@ -104,13 +81,19 @@ export const getPractitioner = handled(async (req, res) => {
     where: { id },
     select: {
       id: true, slug: true, approvalStatus: true, isVisible: true, acceptingNewClients: true, sessionPrice: true, currency: true,
-      sessionDurationMinutes: true, professionalTitle: true, user: identity,
+      sessionDurationMinutes: true, professionalTitle: true, practitionerType: true, shortBio: true, about: true, location: true, experienceYears: true,
+      languages: true, createdAt: true, user: account,
+      specialties: { select: { specialty: { select: { name: true } } } },
+      qualifications: { select: { id: true, qualificationName: true, institution: true, year: true } },
       services: { where: { active: true }, select: { id: true, name: true, durationMinutes: true, priceInr: true } },
       schedule: { select: { timeZone: true, minNoticeMinutes: true, horizonDays: true, updatedAt: true } },
     },
   }));
-  const [earnings, audit] = await Promise.all([earningsSummary(prisma, profile.user.id), history("PRACTITIONER", id)]);
-  res.json({ record: { ...profile, earnings }, audit });
+  const [earnings, audit, programmes] = await Promise.all([
+    earningsSummary(prisma, profile.user.id), history("PRACTITIONER", id),
+    prisma.programme.findMany({ where: { practitionerId: id }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, name: true, type: true, status: true, startDate: true, price: true, currency: true } }),
+  ]);
+  res.json({ record: { ...profile, specialties: profile.specialties.map((item) => item.specialty.name), programmes, earnings }, audit });
 });
 
 export const listBookings = handled(async (req, res) => {

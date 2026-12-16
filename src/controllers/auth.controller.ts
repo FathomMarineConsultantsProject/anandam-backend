@@ -1,3 +1,4 @@
+import { acceptInvitationsOnSignup } from "./invitation.controller";
 import {
   Request,
   Response,
@@ -375,6 +376,7 @@ export const registerUser = async (
         vessel,
       });
 
+      await acceptInvitationsOnSignup(created.id, created.email, inviteToken(req.body));
       return signupResponse(res, created);
     }
 
@@ -406,6 +408,15 @@ export const registerUser = async (
       error: "Internal server error during registration",
     });
   }
+};
+
+
+const inviteToken = (body: any) => String(body?.ref || body?.inviteToken || "").slice(0, 80) || undefined;
+
+
+const SUSPENDED_RESPONSE = {
+  error: "This account has been suspended. Please contact support.",
+  code: "ACCOUNT_SUSPENDED",
 };
 
 
@@ -494,6 +505,7 @@ export const verifyRegistration = async (
       vessel: details.vessel ?? null,
     });
 
+    await acceptInvitationsOnSignup(newUser.id, newUser.email, inviteToken(req.body));
     return signupResponse(res, newUser);
   } catch (error) {
     console.error("Registration verification error:", error);
@@ -646,6 +658,10 @@ export const loginUser = async (
 
     await throttleClear(emailKey);
 
+    if (user.status === "SUSPENDED") {
+      return res.status(403).json(SUSPENDED_RESPONSE);
+    }
+
     if (!loginOtpEnabled()) {
       return res.status(200).json(await issueLogin(user));
     }
@@ -715,6 +731,10 @@ export const verifyLogin = async (
         error: "That code isn't right. Check it and try again.",
         code: "INVALID_CODE",
       });
+    }
+
+    if (user.status === "SUSPENDED") {
+      return res.status(403).json(SUSPENDED_RESPONSE);
     }
 
     return res.status(200).json(await issueLogin(user));

@@ -1,10 +1,10 @@
 # Super Admin API
 
-Arranged like the Figma "Super Admin" screens. Find the screen, use the calls under it.
+The sections follow the Figma "Super Admin" screens, in the same order.
 
 ## Start here
 
-- Base URL: `https://anandam-backend.vercel.app/api` (not live yet, see [Going live](#going-live)).
+- Base URL: `https://anandam-backend.vercel.app/api` (the new calls work there once the code is merged, see [Going live](#going-live)).
 - Send `Authorization: Bearer <accessToken>` of a super admin account.
 - **Every path is under `/platform/admin` unless it starts with `/company`, `/programmes` or `/invitations/open`.**
 - Lists take `page`, `limit` (max 100) and `q` (search), and return `rows` and `pagination`. Stat cards come in `stats` on the same call.
@@ -170,7 +170,7 @@ Arranged like the Figma "Super Admin" screens. Find the screen, use the calls un
 
 ## Calls for the rest of the app
 
-The admin screens stay empty until the app uses these.
+Companies, proposal requests, programmes and ports only get data through these.
 
 | Who | Call | Send |
 |---|---|---|
@@ -183,7 +183,7 @@ The admin screens stay empty until the app uses these.
 | Invitation email | `GET /invitations/open/:token` | called by the email itself |
 | Booking form | existing booking request | add `port` to fill "Bookings by port" |
 
-## Not there yet
+## Not built yet
 
 - Paid programme sign-ups stay "awaiting confirmation". There is no payment step for programmes.
 - Gift pool and SeaLens feed items, and engagement for Community, AI wellness tools and Blogs, stay empty until those features record activity (`recordActivity` in `src/services/activity.service.ts`).
@@ -193,5 +193,6 @@ The admin screens stay empty until the app uses these.
 
 ## Going live
 
-1. Apply `prisma/migrations/20261216000000_superadmin` to the database **before** the new code is deployed. Sign-in reads a new column, so if the code goes first nobody can log in. The change only adds; it deletes and renames nothing.
-2. Optional environment values for invitation emails: `API_PUBLIC_URL`, `FRONTEND_URL`.
+- The database is already updated (16 December 2026).
+- The new calls go live when `krishs-fixes` is merged into `main`.
+- Optional environment values for invitation emails: `API_PUBLIC_URL`, `FRONTEND_URL`.

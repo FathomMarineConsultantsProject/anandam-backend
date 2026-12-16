@@ -27,6 +27,7 @@ function publicOnly(): Prisma.ResortEventWhereInput {
       is: {
         status: ResortPropertyStatus.PUBLISHED,
         onboardingCompleted: true,
+        owner: { user: { status: "ACTIVE" } },
       },
     },
   };
@@ -97,6 +98,7 @@ export async function listPublishedResortEvents(req: Request, res: Response) {
         property: { is: {
           status: ResortPropertyStatus.PUBLISHED,
           onboardingCompleted: true,
+          owner: { user: { status: "ACTIVE" } },
           city: { contains: city, mode: "insensitive" },
         } },
       } : {}),

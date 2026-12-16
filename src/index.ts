@@ -123,6 +123,8 @@ import platformRoutes from "./routes/platform.route";
 import bookingRoutes from "./routes/booking.route";
 import earningsRoutes from "./routes/earnings.route";
 import cronRoutes from "./routes/cron.route";
+import companyRoutes from "./routes/company.route";
+import programmeRoutes from "./routes/programme.route";
 import { revealEncryptedFields } from "./utils/messageCrypto";
 
 
@@ -212,6 +214,8 @@ app.use("/api/bookings", authenticateToken, requireSiteAccess, bookingRoutes);
 app.use("/api/earnings", earningsRoutes);
 app.use("/api/presence", authenticateToken, presenceRoutes);
 app.use("/api/cron", cronRoutes);
+app.use("/api/company", companyRoutes);
+app.use("/api/programmes", programmeRoutes);
 // Member-created experience stories: USER, PRACTITIONER, RESORT_OWNER.
 app.use("/api/experiences", experienceRoutes);
 app.use("/api/invitations", invitationRoutes);

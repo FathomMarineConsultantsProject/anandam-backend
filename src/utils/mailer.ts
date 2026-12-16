@@ -442,3 +442,25 @@ export async function sendFamilyInviteEmail(email: string, input: { inviter: str
     `),
   });
 }
+
+export async function sendPlatformInviteEmail(email: string, input: { name: string; invitedAs: string; message: string; token: string; days: number }) {
+  const origin = (process.env.FRONTEND_URL || "https://anandam-frontend-nine.vercel.app").replace(/\/$/, "");
+  const api = (process.env.API_PUBLIC_URL || "https://anandam-backend.vercel.app").replace(/\/$/, "");
+  const link = `${origin}/signup?ref=${encodeURIComponent(input.token)}`;
+  const pixel = `${api}/api/invitations/open/${encodeURIComponent(input.token)}`;
+  const role = ({ USER: "a member", FAMILY: "a family member", PRACTITIONER: "a practitioner", RESORT: "a resort partner" } as Record<string, string>)[input.invitedAs] || "a member";
+  return transporter.sendMail({
+    from: process.env.SMTP_FROM,
+    to: email,
+    subject: "You're invited to Anandüm",
+    text: `Hi ${input.name},\n\nYou're invited to join Anandüm as ${role}.\n\n${input.message ? `${input.message}\n\n` : ""}Create your account: ${link}\n\nThe link works for ${input.days} days.`,
+    html: frame("You're invited to Anandüm", `
+      <p>Hi ${escapeHtml(input.name)},</p>
+      <p>You're invited to join Anandüm as ${escapeHtml(role)}.</p>
+      ${input.message ? `<p>${escapeHtml(input.message).replace(/\n/g, "<br>")}</p>` : ""}
+      <p><a href="${link}">Create your account</a></p>
+      <p>The link works for ${input.days} days.</p>
+      <img src="${pixel}" width="1" height="1" alt="" style="display:none">
+    `),
+  });
+}

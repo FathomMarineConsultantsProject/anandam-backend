@@ -1,44 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { isTimeZone } from "../services/availability";
-import { PlatformError, prisma, serializable } from "../services/platform.service";
-import { audit } from "../services/records";
-import { creditTokensInTransaction } from "../services/token.service";
+import { prisma } from "../services/platform.service";
 import { handled } from "../utils/handled";
 
-export const ADMIN_GRANT = "ADMIN_GRANT";
-const MAX_GRANT = 100000;
+const ADMIN_GRANT = "ADMIN_GRANT";
 const DAY = 86400000;
-
-export const grantTokens = handled(async (req, res) => {
-  const userId = String(req.params.id);
-  const reason = String(req.body?.reason || "").trim();
-  const requestId = String(req.body?.requestId || "").trim();
-  const raw = String(req.body?.amount ?? "").trim();
-  if (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0 || Number(raw) > MAX_GRANT) {
-    throw new PlatformError(400, "INVALID_TOKEN_AMOUNT", `Enter between 0.01 and ${MAX_GRANT} tokens, with at most 2 decimals.`);
-  }
-  if (reason.length < 3 || reason.length > 500) throw new PlatformError(400, "REASON_REQUIRED", "Add a short reason for the audit log.");
-  if (requestId.length < 8 || requestId.length > 100) throw new PlatformError(400, "REQUEST_ID_REQUIRED", "Please reload the page and try again.");
-  const amount = new Prisma.Decimal(raw);
-
-  const result = await serializable(async (tx) => {
-    const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true } });
-    if (!user) throw new PlatformError(404, "NOT_FOUND", "User not found.");
-    const done = await tx.tokenTransaction.findFirst({ where: { userId, featureKey: ADMIN_GRANT, referenceId: requestId } });
-    if (done) {
-      if (!done.amount.equals(amount)) throw new PlatformError(409, "REQUEST_REUSED", "Please reload the page and try again.");
-      const wallet = await tx.tokenWallet.findUniqueOrThrow({ where: { userId } });
-      return { balance: wallet.balance, duplicate: true };
-    }
-    const wallet = await creditTokensInTransaction(tx, { userId, amount, featureKey: ADMIN_GRANT, referenceId: requestId, reason, source: "ADMIN" });
-    await audit(tx, {
-      actorId: req.user.userId, action: "TOKENS_GRANTED", targetType: "USER", targetId: userId, reason,
-      before: { balance: wallet.balance.minus(amount) }, after: { balance: wallet.balance, added: amount },
-    });
-    return { balance: wallet.balance, duplicate: false };
-  });
-  res.status(result.duplicate ? 200 : 201).json(result);
-});
 
 const RANGES = { "30d": { size: 1, count: 30 }, "90d": { size: 7, count: 13 }, "12m": { size: 0, count: 12 } } as const;
 

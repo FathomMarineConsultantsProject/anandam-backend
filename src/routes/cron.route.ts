@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { Router } from "express";
+import { recordLiveSnapshot } from "../controllers/superadmin/overview";
 import { sweep } from "../services/booking.service";
 import { handled } from "../utils/handled";
 
@@ -17,6 +18,7 @@ router.get("/sweep", handled(async (req, res) => {
     res.status(401).json({ message: "Unauthorized" });
     return;
   }
+  await recordLiveSnapshot();
   res.json(await sweep(undefined, 100));
 }));
 

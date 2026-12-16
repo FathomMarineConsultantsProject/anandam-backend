@@ -215,6 +215,12 @@ model User {
   payoutRequests PayoutRequest[]
 
   moodPromptState MoodPromptState?
+
+  status          String    @default("ACTIVE")
+  suspendedAt     DateTime?
+  removedAt       DateTime?
+  companyId       String?
+  companyJoinedAt DateTime?
 }
 
 // MARKETPLACE
@@ -418,6 +424,8 @@ model MarketplaceEnquiry {
   closedReason   String?
   events         BookingEvent[]
   payment        MarketplacePayment?
+
+  port String?
 
   @@unique([userId, idempotencyKey])
   @@index([userId, status, updatedAt])
@@ -1884,6 +1892,8 @@ model ResortProperty {
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
 
+  listingNumber Int @default(autoincrement())
+
   @@index([ownerId, updatedAt])
   @@index([status, publishedAt])
   @@index([propertyType, city])
@@ -2116,6 +2126,8 @@ model ResortReservation {
   createdAt           DateTime                @default(now())
   updatedAt           DateTime                @updatedAt
 
+  userId String?
+
   @@index([propertyId, status, checkInDate])
   @@index([propertyId, checkOutDate])
   @@index([roomTypeId, checkInDate, checkOutDate])
@@ -2212,6 +2224,12 @@ model MarketplaceInvitation {
   acceptedAt      DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
+
+  adminManaged Boolean   @default(false)
+  expiresAt    DateTime?
+  openedAt     DateTime?
+  cancelledAt  DateTime?
+  lastSentAt   DateTime?
 
   @@index([senderId, createdAt])
   @@index([recipientUserId, status])
@@ -2481,4 +2499,239 @@ model FamilyTransfer {
   createdAt  DateTime @default(now())
 
   @@index([familyId, createdAt])
+}
+
+model Company {
+  id                String    @id @default(uuid())
+  name              String
+  industry          String?
+  location          String?
+  registeredAddress String?
+  website           String?
+  email             String    @unique
+  phone             String?
+  adminName         String?
+  adminDesignation  String?
+  adminEmail        String?
+  adminPhone        String?
+  plan              String
+  perBerthMonthly   Decimal?  @db.Decimal(14, 2)
+  subscriptionAmount Decimal  @db.Decimal(14, 2)
+  currency          String    @default("INR")
+  billingCycle      String    @default("ANNUAL")
+  vessels           Int
+  berths            Int
+  includedTokens    Decimal   @default(0) @db.Decimal(14, 6)
+  tokenBalance      Decimal   @default(0) @db.Decimal(14, 6)
+  startDate         DateTime
+  expiryDate        DateTime
+  renewalDate       DateTime?
+  paymentStatus     String    @default("PENDING")
+  code              String    @unique
+  fleetTypes        String[]  @default([])
+  crewNationalities String[]  @default([])
+  suspendedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
+
+model CompanyTerm {
+  id        String   @id @default(uuid())
+  companyId String
+  label     String
+  plan      String
+  amount    Decimal  @db.Decimal(14, 2)
+  currency  String   @default("INR")
+  startDate DateTime
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+
+  @@index([companyId, startDate])
+}
+
+model ProposalRequest {
+  id              String   @id @default(uuid())
+  company         String
+  contactName     String
+  email           String
+  phone           String?
+  plan            String
+  vessels         Int
+  berths          Int
+  amount          Decimal? @db.Decimal(14, 2)
+  perBerthMonthly Decimal? @db.Decimal(14, 2)
+  currency        String   @default("INR")
+  status          String   @default("NEW")
+  notes           String?  @db.Text
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+model Invoice {
+  id            String   @id @default(uuid())
+  number        String   @unique
+  financialYear String
+  sequence      Int
+  requestId     String   @unique
+  invoiceDate   DateTime
+  buyerType     String
+  userId        String?
+  companyId     String?
+  buyerName     String
+  buyerEmail    String
+  tokens        Decimal  @db.Decimal(14, 6)
+  amount        Decimal  @db.Decimal(14, 2)
+  taxRate       Decimal  @default(0) @db.Decimal(5, 2)
+  taxAmount     Decimal  @default(0) @db.Decimal(14, 2)
+  currency      String   @default("INR")
+  status        String   @default("PAID")
+  walletBalance Decimal  @default(0) @db.Decimal(14, 6)
+  notes         String?  @db.Text
+  business      Json?
+  createdById   String
+  createdAt     DateTime @default(now())
+
+  @@unique([financialYear, sequence])
+  @@index([status, invoiceDate])
+  @@index([userId])
+  @@index([companyId])
+}
+
+model CreditNote {
+  id          String   @id @default(uuid())
+  number      String   @unique
+  invoiceId   String
+  amount      Decimal  @db.Decimal(14, 2)
+  currency    String   @default("INR")
+  reason      String
+  issuedOn    DateTime
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([invoiceId])
+}
+
+model Expense {
+  id          String    @id @default(uuid())
+  type        String    @default("EXPENSE")
+  vendor      String
+  category    String
+  amount      Decimal   @db.Decimal(14, 2)
+  taxAmount   Decimal   @default(0) @db.Decimal(14, 2)
+  currency    String    @default("INR")
+  spentOn     DateTime
+  dueDate     DateTime?
+  status      String    @default("PAID")
+  notes       String?   @db.Text
+  createdById String
+  createdAt   DateTime  @default(now())
+
+  @@index([type, spentOn])
+}
+
+model PaymentReceipt {
+  id          String   @id @default(uuid())
+  category    String
+  payerName   String
+  amount      Decimal  @db.Decimal(14, 2)
+  currency    String   @default("INR")
+  method      String?
+  reference   String?
+  invoiceId   String?
+  companyId   String?
+  receivedOn  DateTime
+  notes       String?  @db.Text
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([category, receivedOn])
+}
+
+model BillingSettings {
+  id                String   @id @default("default")
+  legalName         String?
+  address           String?
+  email             String?
+  phone             String?
+  website           String?
+  taxId             String?
+  taxLabel          String   @default("GST")
+  taxRate           Decimal  @default(0) @db.Decimal(5, 2)
+  invoicePrefix     String   @default("ANM")
+  bankAccountName   String?
+  bankName          String?
+  bankAccountNumber String?
+  bankCode          String?
+  coinPrices        Json     @default("[]")
+  updatedById       String?
+  updatedAt         DateTime @updatedAt
+}
+
+model Programme {
+  id              String    @id @default(uuid())
+  practitionerId  String
+  name            String
+  category        String?
+  type            String    @default("PROGRAMME")
+  description     String?   @db.Text
+  coverImageUrl   String?
+  audience        String?
+  format          String    @default("ONLINE")
+  venue           String?
+  address         String?
+  startDate       DateTime?
+  endDate         DateTime?
+  startTime       String?
+  timeZone        String?
+  durationMinutes Int?
+  sessions        Int?
+  frequency       String?
+  capacity        Int?
+  price           Decimal   @default(0) @db.Decimal(14, 2)
+  currency        String    @default("INR")
+  status          String    @default("DRAFT")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([practitionerId, createdAt])
+  @@index([status, startDate])
+}
+
+model ProgrammeEnrolment {
+  id        String   @id @default(uuid())
+  source    String
+  targetId  String
+  userId    String
+  status    String   @default("CONFIRMED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([source, targetId, userId])
+  @@index([userId])
+}
+
+model ActivityEvent {
+  id         String   @id @default(uuid())
+  type       String
+  title      String
+  detail     String
+  location   String?
+  featureKey String?
+  userId     String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([featureKey, createdAt])
+}
+
+model LiveSnapshot {
+  id                 String   @id @default(uuid())
+  seafarersOnline    Int
+  sessionsInProgress Int
+  familiesBrowsing   Int
+  createdAt          DateTime @default(now())
+
+  @@index([createdAt])
 }

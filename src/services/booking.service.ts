@@ -201,6 +201,7 @@ export async function createBooking(userId: string, input: any) {
           requestedEnd: new Date(start + service.durationMinutes * MINUTE),
           timeZone: input.timeZone,
           preferredLanguage: text(input.preferredLanguage, 40),
+          port: text(input.port, 80) || null,
           expiresAt,
           status: "PENDING",
         },
@@ -221,7 +222,7 @@ export async function createBooking(userId: string, input: any) {
 }
 
 const actionInclude = {
-  practitioner: true,
+  practitioner: { include: { user: { select: { status: true } } } },
   appointment: true,
   payment: true,
   proposals: { where: { status: "PENDING" as const }, orderBy: { createdAt: "desc" as const } },
@@ -256,7 +257,7 @@ async function withBooking<T>(userId: string, reference: string, run: (tx: Tx, e
 }
 
 function assertEngageable(enquiry: Loaded) {
-  if (!canEngage({ approvalStatus: enquiry.practitioner.approvalStatus, role: "PRACTITIONER" })) {
+  if (enquiry.practitioner.user.status !== "ACTIVE" || !canEngage({ approvalStatus: enquiry.practitioner.approvalStatus, role: "PRACTITIONER" })) {
     throw new PlatformError(409, NOT_APPROVED_RESPONSE.code, NOT_APPROVED_RESPONSE.message);
   }
 }

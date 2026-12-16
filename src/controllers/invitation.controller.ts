@@ -165,11 +165,12 @@ export const invitationInbox = wrap(async (req, res) => {
 export const acceptInvitation = wrap(async (req, res) => {
   const me = await sender(req);
   const id = text(req.params.id, 80);
-  const invitation = await prisma.marketplaceInvitation.findUnique({ where: { id }, select: { recipientUserId: true, recipientEmail: true, senderId: true, kind: true } });
+  const invitation = await prisma.marketplaceInvitation.findUnique({ where: { id }, select: { recipientUserId: true, recipientEmail: true, senderId: true, kind: true, expiresAt: true } });
   if (!invitation || invitation.kind === 'PERSONAL_LINK' || invitation.senderId === me.id ||
       (invitation.recipientUserId !== me.id && invitation.recipientEmail?.toLowerCase() !== me.email.toLowerCase())) {
     return bad(404, 'NOT_FOUND', 'Invitation not found in your account.');
   }
+  if (invitation.expiresAt && invitation.expiresAt.getTime() < Date.now()) return bad(410, 'INVITATION_EXPIRED', 'This invitation has expired.');
   const updated = await prisma.marketplaceInvitation.updateMany({ where: { id, status: 'PREPARED' },
     data: { recipientUserId: me.id, status: 'ACCEPTED', acceptedAt: new Date() } });
   if (!updated.count) return bad(409, 'ALREADY_HANDLED', 'This invitation has already been handled.');
@@ -180,3 +181,28 @@ export const acceptInvitation = wrap(async (req, res) => {
   } }); } catch (e) { console.error('Invitation accept notification failed:', e); }
   res.json({ id, status: 'ACCEPTED' });
 });
+
+const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+export const trackInvitationOpen = wrap(async (req, res) => {
+  const token = text(req.params.token, 80);
+  if (token) await prisma.marketplaceInvitation.updateMany({ where: { inviteToken: token, adminManaged: true, openedAt: null }, data: { openedAt: new Date() } });
+  res.setHeader('Content-Type', 'image/gif');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(PIXEL);
+});
+
+export async function acceptInvitationsOnSignup(userId: string, email: string, token?: string) {
+  try {
+    const now = new Date();
+    await prisma.marketplaceInvitation.updateMany({
+      where: {
+        status: 'PREPARED', senderId: { not: userId }, kind: { not: 'PERSONAL_LINK' },
+        AND: [
+          { OR: [{ expiresAt: null }, { expiresAt: { gte: now } }] },
+          { OR: [{ recipientEmail: { equals: email, mode: 'insensitive' } }, ...(token ? [{ inviteToken: token }] : [])] },
+        ],
+      },
+      data: { status: 'ACCEPTED', acceptedAt: now, recipientUserId: userId },
+    });
+  } catch (error) { console.error('Invitation signup match failed:', error); }
+}

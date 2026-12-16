@@ -4,7 +4,8 @@ The sections follow the Figma "Super Admin" screens, in the same order.
 
 ## Start here
 
-- Base URL: `https://anandam-backend.vercel.app/api` (the new calls work there once the code is merged, see [Going live](#going-live)).
+- Base URL: `https://anandam-backend.vercel.app/api`.
+- The database is already updated, and `krishs-fixes` is merged into `main`.
 - Send `Authorization: Bearer <accessToken>` of a super admin account.
 - **Every path is under `/platform/admin` unless it starts with `/company`, `/programmes` or `/invitations/open`.**
 - Lists take `page`, `limit` (max 100) and `q` (search), and return `rows` and `pagination`. Stat cards come in `stats` on the same call.
@@ -190,9 +191,3 @@ Companies, proposal requests, programmes and ports only get data through these.
 - Provider subscription revenue shows only when recorded as a payment with that category.
 - Tokens on a company invoice sit in the company's balance. Nothing spends them yet.
 - An invoice cannot be cancelled, and a credit note does not take tokens back.
-
-## Going live
-
-- The database is already updated (16 December 2026).
-- The new calls go live when `krishs-fixes` is merged into `main`.
-- Optional environment values for invitation emails: `API_PUBLIC_URL`, `FRONTEND_URL`.

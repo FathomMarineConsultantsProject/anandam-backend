@@ -52,13 +52,12 @@ th { background:var(--soft); font-weight:600; }
 <a class="l2" href="#9-money-in-the-flow-no-screens-yet">9. Money (in the flow, no screens yet)</a>
 <a class="l2" href="#calls-for-the-rest-of-the-app">Calls for the rest of the app</a>
 <a class="l2" href="#not-built-yet">Not built yet</a>
-<a class="l2" href="#going-live">Going live</a>
 </nav>
 <main>
 <h1>Super Admin API</h1>
 <p>The sections follow the Figma "Super Admin" screens, in the same order.</p>
 <h2 id="start-here">Start here</h2>
-<ul><li>Base URL: <code>https:/<wbr>/<wbr>anandam-backend.vercel.app/<wbr>api</code> (the new calls work there once the code is merged, see <a href="#going-live">Going live</a>).</li><li>Send <code>Authorization: Bearer &lt;accessToken&gt;</code> of a super admin account.</li><li><strong>Every path is under <code>/platform/admin</code> unless it starts with <code>/company</code>, <code>/programmes</code> or <code>/invitations/open</code>.</strong></li><li>Lists take <code>page</code>, <code>limit</code> (max 100) and <code>q</code> (search), and return <code>rows</code> and <code>pagination</code>. Stat cards come in <code>stats</code> on the same call.</li><li>Errors return <code>code</code> and <code>message</code>. Show <code>message</code> to the user.</li><li>Export buttons: same address plus <code>/export</code>, same filters, returns a CSV file.</li><li>Token amounts and money fields come as strings (<code>&quot;12.5&quot;</code>). Totals the server adds up come as numbers.</li></ul>
+<ul><li>Base URL: <code>https:/<wbr>/<wbr>anandam-backend.vercel.app/<wbr>api</code>.</li><li>The database is already updated, and <code>krishs-fixes</code> is merged into <code>main</code>.</li><li>Send <code>Authorization: Bearer &lt;accessToken&gt;</code> of a super admin account.</li><li><strong>Every path is under <code>/platform/admin</code> unless it starts with <code>/company</code>, <code>/programmes</code> or <code>/invitations/open</code>.</strong></li><li>Lists take <code>page</code>, <code>limit</code> (max 100) and <code>q</code> (search), and return <code>rows</code> and <code>pagination</code>. Stat cards come in <code>stats</code> on the same call.</li><li>Errors return <code>code</code> and <code>message</code>. Show <code>message</code> to the user.</li><li>Export buttons: same address plus <code>/export</code>, same filters, returns a CSV file.</li><li>Token amounts and money fields come as strings (<code>&quot;12.5&quot;</code>). Totals the server adds up come as numbers.</li></ul>
 <p>"Existing" means the call was already there and is reused. Everything else is new.</p>
 <h2 id="1-overview">1. Overview</h2>
 <table class="c3"><thead><tr><th>On screen</th><th>Call</th><th>Gives you</th></tr></thead><tbody>
@@ -171,8 +170,6 @@ th { background:var(--soft); font-weight:600; }
 <tr><td>Booking form</td><td>existing booking request</td><td>add <code>port</code> to fill "Bookings by port"</td></tr></tbody></table>
 <h2 id="not-built-yet">Not built yet</h2>
 <ul><li>Paid programme sign-ups stay "awaiting confirmation". There is no payment step for programmes.</li><li>Gift pool and SeaLens feed items, and engagement for Community, AI wellness tools and Blogs, stay empty until those features record activity (<code>recordActivity</code> in <code>src/<wbr>services/<wbr>activity.service.ts</code>).</li><li>Provider subscription revenue shows only when recorded as a payment with that category.</li><li>Tokens on a company invoice sit in the company's balance. Nothing spends them yet.</li><li>An invoice cannot be cancelled, and a credit note does not take tokens back.</li></ul>
-<h2 id="going-live">Going live</h2>
-<ul><li>The database is already updated (16 December 2026).</li><li>The new calls go live when <code>krishs-fixes</code> is merged into <code>main</code>.</li><li>Optional environment values for invitation emails: <code>API_PUBLIC_URL</code>, <code>FRONTEND_URL</code>.</li></ul>
 </main>
 </div>
 </body>

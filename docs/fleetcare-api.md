@@ -84,11 +84,14 @@ Returns:
 |---|---|---|
 | KPIs, table, search, filter | `GET /company/admin/users` | `q`, `type=ALL\|CREW\|FAMILY`, `page` |
 | Member drawer | `GET /company/admin/users/:id` | |
+| Suspend a member | `POST /company/admin/users/:id/suspend` | |
+| Reactivate a member | `POST /company/admin/users/:id/reactivate` | |
 | Remove a member | `DELETE /company/admin/users/:id` | |
 
 - `stats`: `totalMembers, crewMembers, familyMembers, lowTokens`.
 - Row: `id, name, email, memberType (CREW or FAMILY), tokensAllocated, tokensLeft, joinedAt`.
 - The drawer returns `name, email, country, memberType, memberSince, tokensLeft`, `tokens { totalAllocated, lastAllocationAt, history [{ allocationId, tokens, date }] }` and `family { total, connections [{ name, relation, joined, joinedAt }], memberOf }`. There is no phone number: the app does not store one for members.
+- Rows and the drawer carry `status` (`ACTIVE` or `SUSPENDED`). Suspending blocks that person's whole Anandüm sign-in and signs them out, not just their company membership. Reactivating restores it. Both return `{ id, status, changed }`.
 - Removing unlinks the person from the company. Their Anandüm account and any tokens they already received stay. The company admin cannot see or add other Anandüm users.
 
 ### Reports

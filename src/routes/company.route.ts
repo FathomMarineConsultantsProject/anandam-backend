@@ -19,6 +19,8 @@ manage.post("/activate", admin.activateAdmin);
 manage.get("/overview", admin.overview);
 manage.get("/users", admin.listUsers);
 manage.get("/users/:id", admin.getUser);
+manage.post("/users/:id/suspend", admin.suspendUser);
+manage.post("/users/:id/reactivate", admin.reactivateUser);
 manage.delete("/users/:id", admin.removeUser);
 manage.get("/reports", admin.reports);
 manage.get("/reports/history", admin.history);

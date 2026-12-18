@@ -18,6 +18,7 @@ manage.use(authenticateToken);
 manage.post("/activate", admin.activateAdmin);
 manage.get("/overview", admin.overview);
 manage.get("/users", admin.listUsers);
+manage.get("/users/:id", admin.getUser);
 manage.delete("/users/:id", admin.removeUser);
 manage.get("/reports", admin.reports);
 manage.get("/reports/history", admin.history);
@@ -36,6 +37,7 @@ manage.post("/invites", admin.sendInvites);
 manage.post("/invites/:id/resend", admin.resendInvite);
 manage.post("/invites/:id/revoke", admin.revokeInvite);
 manage.get("/plan", admin.getPlan);
+manage.patch("/profile", admin.updateProfile);
 manage.get("/invite-link", admin.getInviteLink);
 manage.post("/invite-link/regenerate", admin.regenerateInviteLink);
 

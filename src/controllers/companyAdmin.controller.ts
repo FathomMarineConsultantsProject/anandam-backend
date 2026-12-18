@@ -68,6 +68,35 @@ export const listUsers = handled(async (req, res) => {
   });
 });
 
+export const getUser = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const id = String(req.params.id);
+  const member = await prisma.user.findFirst({
+    where: { id, companyId: company.id, status: { not: "REMOVED" } },
+    select: { id: true, fullName: true, email: true, homeCountry: true, companyJoinedAt: true, createdAt: true, tokenWallet: { select: { balance: true } } },
+  });
+  if (!member) fail(404, "NOT_FOUND", "That person is not a member of your company.");
+  const [isFamily, history, owned, linked] = await Promise.all([
+    prisma.user.count({ where: { AND: [{ id }, userTypeWhere("FAMILY")] } }),
+    prisma.companyTokenAllocationUser.findMany({ where: { companyId: company.id, userId: id }, take: 200, select: { amount: true, allocationId: true } }),
+    prisma.family.findMany({ where: { ownerId: id }, select: { id: true, members: { select: { relation: true, joinedAt: true, user: { select: { fullName: true } } } }, invites: { where: { status: "PENDING" }, select: { email: true, relation: true } } } }),
+    prisma.familyMember.findFirst({ where: { userId: id }, select: { relation: true, family: { select: { owner: { select: { fullName: true } } } } } }),
+  ]);
+  const dates = new Map((await prisma.companyTokenAllocation.findMany({ where: { id: { in: history.map((row) => row.allocationId) } }, select: { id: true, createdAt: true } })).map((item) => [item.id, item.createdAt]));
+  const ordered = history.map((row) => ({ allocationId: row.allocationId, tokens: row.amount, date: dates.get(row.allocationId) ?? null })).sort((a, b) => (b.date?.getTime() ?? 0) - (a.date?.getTime() ?? 0));
+  const total = history.reduce((sum, row) => sum.add(row.amount), new Prisma.Decimal(0));
+  const connections = [
+    ...owned.flatMap((family) => family.members.map((item) => ({ name: item.user.fullName, relation: item.relation, joined: true, joinedAt: item.joinedAt }))),
+    ...owned.flatMap((family) => family.invites.map((item) => ({ name: item.email, relation: item.relation, joined: false, joinedAt: null }))),
+  ];
+  res.json({
+    id: member.id, name: member.fullName, email: member.email, country: member.homeCountry, memberType: memberType({ fam: isFamily > 0 }),
+    memberSince: member.companyJoinedAt ?? member.createdAt, tokensLeft: member.tokenWallet?.balance ?? 0,
+    tokens: { totalAllocated: total, lastAllocationAt: ordered[0]?.date ?? null, history: ordered },
+    family: { total: connections.length, connections, memberOf: linked ? { owner: linked.family.owner.fullName, relation: linked.relation } : null },
+  });
+});
+
 export const removeUser = handled(async (req, res) => {
   const company = await mineActive(req);
   const id = String(req.params.id);
@@ -116,6 +145,7 @@ export const tokenSummary = handled(async (req, res) => {
   res.json({ received: company.includedTokens, allocated: allocated._sum.total || 0, available: company.tokenBalance, lastReceivedAt: company.lastTokensAt ?? company.startDate });
 });
 
+const requestReference = (id: string) => `TRQ-${id.slice(0, 6).toUpperCase()}`;
 const reference = (id: string) => `ALC-${id.slice(0, 8).toUpperCase()}`;
 
 function allocationWhere(companyId: string, query: any): Prisma.CompanyTokenAllocationWhereInput {
@@ -215,13 +245,13 @@ export const listTokenRequests = handled(async (req, res) => {
     prisma.companyTokenRequest.findMany({ where, skip, take, orderBy: { createdAt: "desc" } }),
     prisma.companyTokenRequest.count({ where }),
   ]);
-  res.json(pageOf(rows, total, page, limit));
+  res.json(pageOf(rows.map((row) => ({ ...row, reference: requestReference(row.id) })), total, page, limit));
 });
 
 export const requestTokens = handled(async (req, res) => {
   const company = await mineActive(req);
   const tokens = tokenAmount(req.body?.tokens, "Tokens requested");
-  const note = text(req.body?.note, 1000) || null;
+  const note = text(req.body?.note ?? req.body?.message, 1000) || null;
   const record = await serializable(async (tx) => {
     const open = await tx.companyTokenRequest.count({ where: { companyId: company.id, status: "PENDING" } });
     if (open >= 3) fail(409, "TOO_MANY_REQUESTS", "You already have open token requests. Anandüm will get back to you.");
@@ -229,8 +259,10 @@ export const requestTokens = handled(async (req, res) => {
     await notifyAdmins(tx, "INVITATION_RECEIVED", "Token request", `${company.name} asked for ${tokens.toString()} more tokens.`, "COMPANY_TOKEN_REQUEST", created.id);
     return created;
   });
-  res.status(201).json({ record });
+  res.status(201).json({ record: { ...record, reference: requestReference(record.id) } });
 });
+
+const PLAN_INCLUSIONS = ["Marketplace access", "Mood and Day check-ins", "Work & Rest records", "Fitness", "Blogs & Library", "AI wellness tools", "Company token balance for crew allocation"];
 
 const INVITE_STATUS = ["PENDING", "ACCEPTED", "REVOKED"] as const;
 
@@ -314,17 +346,36 @@ export const getPlan = handled(async (req, res) => {
   const [members, plans] = await Promise.all([prisma.user.count({ where: { companyId: company.id, status: { not: "REMOVED" } } }), planList()]);
   const current = plans.find((item) => item.plan === company.plan);
   res.json({
-    company: { name: company.name, industry: company.industry, location: company.location, registeredAddress: company.registeredAddress, website: company.website, email: company.email, phone: company.phone },
+    company: { name: company.name, industry: company.industry, location: company.location, registeredAddress: company.registeredAddress, website: company.website, email: company.email, phone: company.phone, joinedAt: company.createdAt, activatedAt: company.startDate },
     admin: { name: company.adminName, designation: company.adminDesignation, email: company.adminEmail, phone: company.adminPhone },
     plan: {
       plan: company.plan, name: current?.name ?? company.plan, perBerthMonthly: company.perBerthMonthly, currency: company.currency, subscriptionAmount: company.subscriptionAmount,
       billingCycle: company.billingCycle, startDate: company.startDate, expiryDate: company.expiryDate, renewalDate: company.renewalDate, paymentStatus: company.paymentStatus, status: companyStatus(company),
     },
-    coverage: { vessels: company.vessels, berths: company.berths, linked: members, coverageLeft: Math.max(0, company.berths - members) },
+    coverage: {
+      vessels: company.vessels, berths: company.berths, linked: members, coverageLeft: Math.max(0, company.berths - members),
+      crewEligibility: `${company.berths} berths across ${company.vessels} vessels`, familyAccess: company.plan !== "ESSENTIAL",
+    },
     tokens: { included: company.includedTokens, available: company.tokenBalance },
     benefits: benefitsOf(company.plan),
+    inclusions: PLAN_INCLUSIONS.map((label) => ({ label, included: true })),
     inviteLink: inviteLinkOf(company.code),
   });
+});
+
+export const updateProfile = handled(async (req, res) => {
+  const company = await mine(req);
+  const body = req.body || {};
+  const data: Prisma.CompanyUpdateInput = {};
+  const set = (key: "registeredAddress" | "location" | "website" | "phone" | "industry" | "adminName" | "adminDesignation" | "adminPhone", max: number) => {
+    if (body[key] !== undefined) data[key] = text(body[key], max) || null;
+  };
+  set("registeredAddress", 500); set("location", 200); set("website", 200); set("phone", 40); set("industry", 120);
+  set("adminName", 120); set("adminDesignation", 120); set("adminPhone", 40);
+  if (body.country !== undefined) data.location = text(body.country, 200) || null;
+  if (!Object.keys(data).length) fail(422, "NOTHING_TO_SAVE", "Send at least one profile field.");
+  const row = await prisma.company.update({ where: { id: company.id }, data });
+  res.json({ saved: true, company: { registeredAddress: row.registeredAddress, location: row.location, website: row.website, phone: row.phone, industry: row.industry, adminName: row.adminName, adminDesignation: row.adminDesignation, adminPhone: row.adminPhone } });
 });
 
 export const getInviteLink = handled(async (req, res) => {

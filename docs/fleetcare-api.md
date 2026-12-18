@@ -83,10 +83,12 @@ Returns:
 | On screen | Call | Send |
 |---|---|---|
 | KPIs, table, search, filter | `GET /company/admin/users` | `q`, `type=ALL\|CREW\|FAMILY`, `page` |
+| Member drawer | `GET /company/admin/users/:id` | |
 | Remove a member | `DELETE /company/admin/users/:id` | |
 
 - `stats`: `totalMembers, crewMembers, familyMembers, lowTokens`.
 - Row: `id, name, email, memberType (CREW or FAMILY), tokensAllocated, tokensLeft, joinedAt`.
+- The drawer returns `name, email, country, memberType, memberSince, tokensLeft`, `tokens { totalAllocated, lastAllocationAt, history [{ allocationId, tokens, date }] }` and `family { total, connections [{ name, relation, joined, joinedAt }], memberOf }`. There is no phone number: the app does not store one for members.
 - Removing unlinks the person from the company. Their Anandüm account and any tokens they already received stay. The company admin cannot see or add other Anandüm users.
 
 ### Reports
@@ -119,6 +121,7 @@ Returns:
 - Cards: `received`, `allocated`, `available`, `lastReceivedAt`.
 - History row: `id, reference (ALC-XXXXXXXX), createdAt, recipients ("20 users" or the person's name), userCount, perUser, total, allocatedBy`.
 - Allocate takes the tokens from the company pool and adds them to each member's wallet. Only members of that company can be chosen, up to 200 at once. Errors: `INSUFFICIENT_TOKENS`, `DUPLICATE_REQUEST` (the same allocation twice within 10 seconds), `USER_NOT_FOUND`.
+- A request has `reference` (like `TRQ-1A2B3C`). The note can be sent as `note` or `message`.
 - A request goes to super admin, who adds the tokens or declines. The admin gets a notification either way. At most 3 requests can be open.
 
 ### Invite
@@ -142,8 +145,11 @@ Returns:
 | On screen | Call |
 |---|---|
 | Company details, purchased plan, coverage and benefits | `GET /company/admin/plan` |
+| Save profile | `PATCH /company/admin/profile` |
 
-Returns `company`, `admin`, `plan { plan, name, perBerthMonthly, currency, subscriptionAmount, billingCycle, startDate, expiryDate, renewalDate, paymentStatus, status }`, `coverage { vessels, berths, linked, coverageLeft }`, `tokens`, `benefits { highlights[], features [{ label, value }] }`, `inviteLink`. This call still works when the plan is suspended or expired.
+Returns `company`, `admin`, `plan { plan, name, perBerthMonthly, currency, subscriptionAmount, billingCycle, startDate, expiryDate, renewalDate, paymentStatus, status }`, `coverage { vessels, berths, linked, coverageLeft }`, `tokens`, `benefits { highlights[], features [{ label, value }] }`, `inviteLink`. `company` also has `joinedAt` and `activatedAt`, `coverage` has `crewEligibility` and `familyAccess`, and `inclusions [{ label, included }]` is the "Plan inclusions and benefits" list. These calls still work when the plan is suspended or expired.
+
+Save profile takes any of `registeredAddress, country, location, website, phone, industry, adminName, adminDesignation, adminPhone`. The company's name, email, plan and the admin's email can only be changed by super admin.
 
 ### Header button
 

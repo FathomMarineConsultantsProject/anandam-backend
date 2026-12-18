@@ -48,6 +48,8 @@ th { background:var(--soft); font-weight:600; }
 <a class="l2" href="#7-fleet-care">7. Fleet Care</a>
 <a class="l3" href="#companies">Companies</a>
 <a class="l3" href="#proposal-requests">Proposal requests</a>
+<a class="l3" href="#plan-prices">Plan prices</a>
+<a class="l3" href="#company-token-requests">Company token requests</a>
 <a class="l2" href="#8-bookings">8. Bookings</a>
 <a class="l2" href="#9-money-in-the-flow-no-screens-yet">9. Money (in the flow, no screens yet)</a>
 <a class="l2" href="#calls-for-the-rest-of-the-app">Calls for the rest of the app</a>
@@ -131,14 +133,30 @@ th { background:var(--soft); font-weight:600; }
 <tr><td>Remove company</td><td><code class="call"><b class="delete">DELETE</b> /companies/:id</code></td><td>its people are unlinked, not removed</td></tr>
 <tr><td>Linked users</td><td><code class="call"><b class="get">GET</b> /companies/:id/users</code></td><td></td></tr>
 <tr><td>Add users</td><td><code class="call"><b class="post">POST</b> /companies/:id/users</code></td><td><code>userIds[]</code></td></tr>
-<tr><td>Remove users</td><td><code class="call"><b class="delete">DELETE</b> /companies/:id/users</code></td><td><code>userIds[]</code> or <code>all: true</code></td></tr></tbody></table>
-<ul><li>The company code is created automatically.</li><li>Other fields: <code>industry,<wbr> location,<wbr> registeredAddress,<wbr> website,<wbr> phone,<wbr> adminName,<wbr> adminDesignation,<wbr> adminEmail,<wbr> adminPhone,<wbr> perBerthMonthly,<wbr> currency,<wbr> billingCycle,<wbr> includedTokens,<wbr> startDate,<wbr> expiryDate,<wbr> paymentStatus,<wbr> fleetTypes[],<wbr> crewNationalities[]</code>.</li><li>Sending a new <code>startDate</code> records a renewal, unpaid unless you also send <code>paymentStatus</code>.</li></ul>
+<tr><td>Remove users</td><td><code class="call"><b class="delete">DELETE</b> /companies/:id/users</code></td><td><code>userIds[]</code> or <code>all: true</code></td></tr>
+<tr><td>Copy invite link</td><td>in <code class="call"><b class="get">GET</b> /companies/:id</code> as <code>inviteLink</code></td><td></td></tr>
+<tr><td>New invite link</td><td><code class="call"><b class="post">POST</b> /<wbr>companies/<wbr>:id/<wbr>invite-link/<wbr>regenerate</code></td><td>the old link stops working</td></tr>
+<tr><td>Send the admin their sign-in or activation email again</td><td><code class="call"><b class="post">POST</b> /<wbr>companies/<wbr>:id/<wbr>admin/<wbr>resend</code></td><td></td></tr>
+<tr><td>Add tokens to the company pool</td><td><code class="call"><b class="post">POST</b> /companies/:id/tokens</code></td><td><code>tokens</code>, optional <code>reason</code></td></tr></tbody></table>
+<ul><li>The company code is created automatically. It is part of the invite link, <code>inviteLink</code>.</li><li>Companies are normally created by accepting a proposal (below). <code class="call"><b class="post">POST</b> /companies</code> is for adding one by hand.</li><li>Changing <code>adminEmail</code> moves the company admin seat to the new address and emails them.</li><li>The admin tag shows by itself for that email. If the person has no account yet, <code>adminPendingActivation</code> is true until they sign up and open the activation link.</li><li><code>tokens.allocated</code> in the drawer is what the company admin has handed out to members.</li><li>Other fields: <code>industry,<wbr> location,<wbr> registeredAddress,<wbr> website,<wbr> phone,<wbr> adminName,<wbr> adminDesignation,<wbr> adminEmail,<wbr> adminPhone,<wbr> perBerthMonthly,<wbr> currency,<wbr> billingCycle,<wbr> includedTokens,<wbr> startDate,<wbr> expiryDate,<wbr> paymentStatus,<wbr> fleetTypes[],<wbr> crewNationalities[]</code>.</li><li>Sending a new <code>startDate</code> records a renewal, unpaid unless you also send <code>paymentStatus</code>.</li></ul>
 <h3 id="proposal-requests">Proposal requests</h3>
 <table class="c3"><thead><tr><th>On screen</th><th>Call</th><th>Send</th></tr></thead><tbody>
-<tr><td>List and cards</td><td><code class="call"><b class="get">GET</b> /proposals</code></td><td><code>status=NEW|<wbr>IN_<wbr>DISCUSSION|<wbr>CLOSED</code></td></tr>
+<tr><td>List and cards</td><td><code class="call"><b class="get">GET</b> /proposals</code></td><td><code>status=PENDING|<wbr>IN_<wbr>DISCUSSION|<wbr>ACCEPTED|<wbr>REJECTED</code></td></tr>
 <tr><td>Export</td><td><code class="call"><b class="get">GET</b> /proposals/export</code></td><td>same</td></tr>
 <tr><td>Drawer</td><td><code class="call"><b class="get">GET</b> /proposals/:id</code></td><td></td></tr>
 <tr><td>Change status, add note</td><td><code class="call"><b class="patch">PATCH</b> /proposals/:id</code></td><td><code>status, notes</code></td></tr></tbody></table>
+<ul><li>Cards: New requests = <code>stats.newRequests</code> (pending), In discussion = <code>stats.inDiscussion</code>, Closed = <code>stats.closed</code> (accepted plus rejected). <code>stats.accepted</code> and <code>stats.rejected</code> are there too.</li><li>Saving <code>ACCEPTED</code> is the approval. It creates the company, marks it paid, makes the invite link, gives it its included tokens (30 per berth, or send <code>includedTokens</code>) and emails the admin. The response has <code>company</code> and <code>emailSent</code>.</li><li>To record the outside payment, send <code>paymentReference</code> and, if the plan starts on another day, <code>startDate</code>.</li><li>An accepted proposal cannot go back. A second proposal from the same work email is refused with <code>COMPANY_EXISTS</code>.</li><li>The proposal form's <code>role</code>, <code>crewPerVessel</code>, <code>contractMonths</code> and <code>message</code> come back on the list and drawer.</li></ul>
+<h3 id="plan-prices">Plan prices</h3>
+<table class="c3"><thead><tr><th>On screen</th><th>Call</th><th>Send</th></tr></thead><tbody>
+<tr><td>Read prices</td><td><code class="call"><b class="get">GET</b> /fleet-care/plans</code></td><td></td></tr>
+<tr><td>Edit all three</td><td><code class="call"><b class="put">PUT</b> /fleet-care/plans</code></td><td><code>plans: [{ plan,<wbr> perBerthMonthly,<wbr> currency?<wbr> }]</code>, any of the three</td></tr>
+<tr><td>Edit one</td><td><code class="call"><b class="patch">PATCH</b> /<wbr>fleet-care/<wbr>plans/<wbr>:plan</code></td><td><code>perBerthMonthly</code>, optional <code>currency</code></td></tr></tbody></table>
+<ul><li>The public page starts at USD 9, 16 and 26 per berth per month. These calls change what the page and every new proposal use. Existing proposals and companies keep their price.</li></ul>
+<h3 id="company-token-requests">Company token requests</h3>
+<table class="c3"><thead><tr><th>On screen</th><th>Call</th><th>Send</th></tr></thead><tbody>
+<tr><td>Queue</td><td><code class="call"><b class="get">GET</b> /<wbr>company-token-requests</code></td><td><code>status=PENDING|<wbr>FULFILLED|<wbr>DECLINED</code></td></tr>
+<tr><td>Handle one</td><td><code class="call"><b class="post">POST</b> /<wbr>company-token-requests/<wbr>:id/<wbr>resolve</code></td><td><code>action=FULFIL|DECLINE</code>, optional <code>tokens</code> (to give a different amount)</td></tr></tbody></table>
+<ul><li>Fulfilling adds the tokens to the company pool and tells the company admin.</li></ul>
 <h2 id="8-bookings">8. Bookings</h2>
 <table class="c3"><thead><tr><th>On screen</th><th>Call</th><th>Send</th></tr></thead><tbody>
 <tr><td>List and cards</td><td><code class="call"><b class="get">GET</b> /bookings?type=ALL</code> (existing, extended)</td><td><code>type=ALL|<wbr>CONSULTATION|<wbr>PROGRAMME|<wbr>RESORT</code>, <code>status=AWAITING_<wbr>CONFIRMATION|<wbr>CONFIRMED|<wbr>COMPLETED|<wbr>CANCELLED</code></td></tr>
@@ -160,9 +178,8 @@ th { background:var(--soft); font-weight:600; }
 <h2 id="calls-for-the-rest-of-the-app">Calls for the rest of the app</h2>
 <p>Companies, proposal requests, programmes and ports only get data through these.</p>
 <table class="c3"><thead><tr><th>Who</th><th>Call</th><th>Send</th></tr></thead><tbody>
-<tr><td>Anyone (proposal form)</td><td><code class="call"><b class="post">POST</b> /company/proposals</code></td><td><code>company,<wbr> contactName,<wbr> email,<wbr> plan,<wbr> vessels,<wbr> berths</code>, optional <code>phone,<wbr> amount,<wbr> perBerthMonthly</code></td></tr>
-<tr><td>Member</td><td><code class="call"><b class="post">POST</b> /company/join</code></td><td><code>code</code></td></tr>
-<tr><td>Member</td><td><code class="call"><b class="get">GET</b> /company/me</code></td><td></td></tr>
+<tr><td>Anyone (proposal form)</td><td><code class="call"><b class="post">POST</b> /company/proposals</code></td><td>see the <a href="fleetcare-api.html">Fleet Care guide</a></td></tr>
+<tr><td>Member</td><td><code class="call"><b class="post">POST</b> /company/join</code>, <code class="call"><b class="post">POST</b> /company/leave</code>, <code class="call"><b class="get">GET</b> /company/me</code></td><td>see the <a href="fleetcare-api.html">Fleet Care guide</a></td></tr>
 <tr><td>Signed in</td><td><code class="call"><b class="get">GET</b> /programmes</code></td><td></td></tr>
 <tr><td>Signed in</td><td><code class="call"><b class="post">POST</b> /programmes/:id/enrol</code>, <code class="call"><b class="delete">DELETE</b> /programmes/:id/enrol</code></td><td><code>source</code></td></tr>
 <tr><td>Practitioner</td><td><code class="call"><b class="get">GET</b> /programmes/mine</code>, <code class="call"><b class="post">POST</b> /programmes</code>, <code class="call"><b class="patch">PATCH</b> /programmes/:id</code></td><td><code>name,<wbr> type,<wbr> category,<wbr> description,<wbr> coverImageUrl,<wbr> audience,<wbr> format,<wbr> venue,<wbr> address,<wbr> startDate,<wbr> endDate,<wbr> startTime,<wbr> timeZone,<wbr> durationMinutes,<wbr> sessions,<wbr> frequency,<wbr> capacity,<wbr> price,<wbr> currency,<wbr> status</code></td></tr>

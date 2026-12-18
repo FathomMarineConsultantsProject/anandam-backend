@@ -1,0 +1,362 @@
+import { Prisma } from "@prisma/client";
+import { companyStatus, newCompanyCode } from "../services/company.service";
+import { monthPeriod, periodOf, reportHistory, wellbeingReport, writeReportPdf } from "../services/companyReport.service";
+import { activeAdminCompany, adminCompany, benefitsOf, inviteLinkOf, LOW_TOKEN_LIMIT, planList } from "../services/fleetcare.service";
+import { prisma, serializable } from "../services/platform.service";
+import { audit, notifyAdmins } from "../services/records";
+import { creditTokensInTransaction } from "../services/token.service";
+import { handled } from "../utils/handled";
+import { mailAvailable, sendCompanyInviteEmail } from "../utils/mailer";
+import { DAY, EXPORT_LIMIT, EMAIL_RE, fail, found, optionalOf, pageOf, paging, searchTerm, sendCsv, text } from "./superadmin/shared";
+import { userTypeWhere } from "./superadmin/people";
+
+const COMPANY_ALLOCATION = "COMPANY_ALLOCATION";
+const MAX_INVITES = 25;
+const MAX_ALLOCATION_USERS = 200;
+const RESEND_GAP_MS = 60000;
+const MAX_SENDS = 10;
+
+const mine = (req: any) => adminCompany(req.user!.userId, req.query?.companyId);
+const mineActive = (req: any) => activeAdminCompany(req.user!.userId, req.query?.companyId);
+
+export const overview = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const period = periodOf(req.query);
+  const report = await wellbeingReport(company.id, period, "overview");
+  const allocated = await prisma.companyTokenAllocation.aggregate({ where: { companyId: company.id }, _sum: { total: true } });
+  res.json({
+    ...report,
+    kpis: {
+      ...report.kpis,
+      tokensReceived: company.includedTokens, tokensAllocated: allocated._sum.total || 0, tokensAvailable: company.tokenBalance,
+    },
+  });
+});
+
+function memberType(user: { fam: boolean }) {
+  return user.fam ? "FAMILY" : "CREW";
+}
+
+export const listUsers = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const { page, limit, skip, take } = paging(req.query);
+  const q = searchTerm(req.query);
+  const type = optionalOf(req.query.type, ["ALL", "CREW", "FAMILY"] as const) || "ALL";
+  const family = userTypeWhere("FAMILY");
+  const and: Prisma.UserWhereInput[] = [{ companyId: company.id, status: { not: "REMOVED" } }];
+  if (q) and.push({ OR: [{ fullName: q }, { email: q }] });
+  if (type === "FAMILY") and.push(family);
+  if (type === "CREW") and.push({ NOT: family });
+  const where: Prisma.UserWhereInput = { AND: and };
+  const base: Prisma.UserWhereInput = { companyId: company.id, status: { not: "REMOVED" } };
+  const [rows, total, all, familyCount, low] = await Promise.all([
+    prisma.user.findMany({ where, skip, take, orderBy: { companyJoinedAt: "desc" }, select: { id: true, fullName: true, email: true, companyJoinedAt: true, tokenWallet: { select: { balance: true } } } }),
+    prisma.user.count({ where }),
+    prisma.user.count({ where: base }),
+    prisma.user.count({ where: { AND: [base, family] } }),
+    prisma.user.count({ where: { ...base, OR: [{ tokenWallet: { is: { balance: { lt: LOW_TOKEN_LIMIT } } } }, { tokenWallet: { is: null } }] } }),
+  ]);
+  const familyIds = new Set((await prisma.user.findMany({ where: { AND: [{ id: { in: rows.map((row) => row.id) } }, family] }, select: { id: true } })).map((item) => item.id));
+  const given = await prisma.companyTokenAllocationUser.groupBy({ by: ["userId"], where: { companyId: company.id, userId: { in: rows.map((row) => row.id) } }, _sum: { amount: true } });
+  const allocated = new Map(given.map((item) => [item.userId, item._sum.amount || new Prisma.Decimal(0)]));
+  res.json({
+    ...pageOf(rows.map((row) => ({
+      id: row.id, name: row.fullName, email: row.email, memberType: memberType({ fam: familyIds.has(row.id) }),
+      tokensAllocated: allocated.get(row.id) ?? 0, tokensLeft: row.tokenWallet?.balance ?? 0, joinedAt: row.companyJoinedAt,
+    })), total, page, limit),
+    stats: { totalMembers: all, crewMembers: all - familyCount, familyMembers: familyCount, lowTokens: low, lowTokenLimit: LOW_TOKEN_LIMIT },
+  });
+});
+
+export const removeUser = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const id = String(req.params.id);
+  await serializable(async (tx) => {
+    const member = await tx.user.findFirst({ where: { id, companyId: company.id }, select: { id: true } });
+    if (!member) fail(404, "NOT_FOUND", "That person is not a member of your company.");
+    await tx.user.update({ where: { id }, data: { companyId: null, companyJoinedAt: null } });
+    await audit(tx, { actorId: req.user!.userId, action: "COMPANY_MEMBER_REMOVED", targetType: "COMPANY", targetId: company.id, reason: "Removed by company admin", after: { userId: id } });
+  });
+  res.json({ id, removed: true });
+});
+
+export const reports = handled(async (req, res) => {
+  const company = await mineActive(req);
+  res.json(await wellbeingReport(company.id, periodOf(req.query), "report"));
+});
+
+export const history = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const rows = reportHistory(company, req.query);
+  res.json({ rows, total: rows.length });
+});
+
+export const monthReport = handled(async (req, res) => {
+  const company = await mineActive(req);
+  res.json(await wellbeingReport(company.id, monthPeriod(req.params.period), "report"));
+});
+
+export const downloadReport = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const period = periodOf(req.query);
+  const report = await wellbeingReport(company.id, period, "report");
+  writeReportPdf(res, company, report, `fleet-wellbeing-report-${period.from.toISOString().slice(0, 10)}`);
+});
+
+export const downloadMonthReport = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const period = monthPeriod(req.params.period);
+  const report = await wellbeingReport(company.id, period, "report");
+  writeReportPdf(res, company, report, `fleet-wellbeing-report-${String(req.params.period)}`);
+});
+
+export const tokenSummary = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const allocated = await prisma.companyTokenAllocation.aggregate({ where: { companyId: company.id }, _sum: { total: true } });
+  res.json({ received: company.includedTokens, allocated: allocated._sum.total || 0, available: company.tokenBalance, lastReceivedAt: company.lastTokensAt ?? company.startDate });
+});
+
+const reference = (id: string) => `ALC-${id.slice(0, 8).toUpperCase()}`;
+
+function allocationWhere(companyId: string, query: any): Prisma.CompanyTokenAllocationWhereInput {
+  const and: Prisma.CompanyTokenAllocationWhereInput[] = [{ companyId }];
+  const q = String(query.q || "").trim().slice(0, 100);
+  if (q) and.push({ OR: [{ id: { startsWith: q.toLowerCase().replace(/^alc-/, "") } }, { firstRecipient: { contains: q, mode: "insensitive" } }] });
+  const range = String(query.range || "all").toLowerCase();
+  const days = ({ last_7_days: 7, last_30_days: 30, last_90_days: 90 } as Record<string, number>)[range];
+  if (days) and.push({ createdAt: { gte: new Date(Date.now() - days * DAY) } });
+  if (range === "custom") {
+    const from = new Date(String(query.from || ""));
+    const to = new Date(String(query.to || ""));
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) fail(422, "INVALID_DATE", "Custom range needs valid from and to dates.");
+    and.push({ createdAt: { gte: from, lt: new Date(to.getTime() + DAY) } });
+  }
+  return { AND: and };
+}
+
+async function presentAllocations(rows: Prisma.CompanyTokenAllocationGetPayload<{}>[]) {
+  const people = await prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((row) => row.allocatedById))] } }, select: { id: true, fullName: true } });
+  const names = new Map(people.map((person) => [person.id, person.fullName]));
+  return rows.map((row) => ({
+    id: row.id, reference: reference(row.id), createdAt: row.createdAt, userCount: row.userCount, perUser: row.perUser, total: row.total,
+    recipients: row.userCount === 1 ? row.firstRecipient || "1 user" : `${row.userCount} users`, allocatedBy: names.get(row.allocatedById) || "Company admin",
+  }));
+}
+
+export const listAllocations = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const { page, limit, skip, take } = paging(req.query);
+  const where = allocationWhere(company.id, req.query);
+  const [rows, total] = await Promise.all([
+    prisma.companyTokenAllocation.findMany({ where, skip, take, orderBy: { createdAt: "desc" } }),
+    prisma.companyTokenAllocation.count({ where }),
+  ]);
+  res.json(pageOf(await presentAllocations(rows), total, page, limit));
+});
+
+export const exportAllocations = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const rows = await prisma.companyTokenAllocation.findMany({ where: allocationWhere(company.id, req.query), take: EXPORT_LIMIT, orderBy: { createdAt: "desc" } });
+  sendCsv(res, "token-allocations", [
+    ["Allocation", (row) => row.reference], ["Date", (row) => row.createdAt], ["Recipients", (row) => row.recipients],
+    ["Tokens per user", (row) => row.perUser], ["Total tokens", (row) => row.total], ["Allocated by", (row) => row.allocatedBy],
+  ], await presentAllocations(rows));
+});
+
+export const getAllocation = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const row = found(await prisma.companyTokenAllocation.findFirst({ where: { id: String(req.params.id), companyId: company.id } }), "Allocation");
+  const recipients = await prisma.companyTokenAllocationUser.findMany({ where: { allocationId: row.id }, orderBy: { userName: "asc" }, select: { userId: true, userName: true, amount: true } });
+  res.json({ record: (await presentAllocations([row]))[0], recipients });
+});
+
+function tokenAmount(value: unknown, label: string) {
+  const raw = String(value ?? "").trim();
+  if (!/^\d{1,7}(\.\d{1,6})?$/.test(raw) || Number(raw) <= 0) return fail(422, "INVALID_AMOUNT", `${label} must be a number above 0, with at most 6 decimals.`);
+  return new Prisma.Decimal(raw);
+}
+
+export const allocateTokens = handled(async (req, res) => {
+  const adminId = req.user!.userId;
+  const company = await mineActive(req);
+  const ids = Array.isArray(req.body?.userIds) ? [...new Set<string>(req.body.userIds.map((item: unknown) => text(item, 80)).filter(Boolean))] : [];
+  if (!ids.length || ids.length > MAX_ALLOCATION_USERS) fail(422, "INVALID_LIST", `Choose 1 to ${MAX_ALLOCATION_USERS} members.`);
+  const amount = tokenAmount(req.body?.amount, "Tokens per member");
+  const total = amount.mul(ids.length);
+  const result = await serializable(async (tx) => {
+    const fresh = found(await tx.company.findUnique({ where: { id: company.id } }), "Company");
+    if (companyStatus(fresh) !== "ACTIVE") fail(409, "COMPANY_NOT_ACTIVE", "This company plan is not active.");
+    const members = await tx.user.findMany({ where: { id: { in: ids }, companyId: company.id, status: { not: "REMOVED" } }, select: { id: true, fullName: true } });
+    if (members.length !== ids.length) fail(404, "USER_NOT_FOUND", "You can only allocate tokens to members of your company.");
+    if (fresh.tokenBalance.lt(total)) fail(409, "INSUFFICIENT_TOKENS", "Your company does not have enough tokens for this allocation.", { available: fresh.tokenBalance, needed: total });
+    const recent = await tx.companyTokenAllocation.findFirst({
+      where: { companyId: company.id, allocatedById: adminId, perUser: amount, userCount: ids.length, createdAt: { gte: new Date(Date.now() - 10000) } }, select: { id: true },
+    });
+    if (recent) fail(409, "DUPLICATE_REQUEST", "This allocation was just submitted. Please wait a moment before trying again.");
+    const allocation = await tx.companyTokenAllocation.create({
+      data: { companyId: company.id, allocatedById: adminId, perUser: amount, userCount: members.length, total, firstRecipient: members[0].fullName },
+    });
+    await tx.companyTokenAllocationUser.createMany({ data: members.map((member) => ({ allocationId: allocation.id, companyId: company.id, userId: member.id, userName: member.fullName, amount })) });
+    for (const member of members) {
+      await creditTokensInTransaction(tx, { userId: member.id, amount, featureKey: COMPANY_ALLOCATION, referenceId: allocation.id, reason: `Allocated by ${company.name}`, source: "ADMIN" });
+    }
+    const updated = await tx.company.update({ where: { id: company.id }, data: { tokenBalance: { decrement: total } } });
+    await audit(tx, { actorId: adminId, action: "COMPANY_TOKENS_ALLOCATED", targetType: "COMPANY", targetId: company.id, reason: "Allocated by company admin", after: { allocationId: allocation.id, members: members.length, perUser: amount, total } });
+    return { allocation, available: updated.tokenBalance };
+  });
+  res.status(201).json({ record: (await presentAllocations([result.allocation]))[0], available: result.available });
+});
+
+export const listTokenRequests = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const { page, limit, skip, take } = paging(req.query);
+  const where = { companyId: company.id };
+  const [rows, total] = await Promise.all([
+    prisma.companyTokenRequest.findMany({ where, skip, take, orderBy: { createdAt: "desc" } }),
+    prisma.companyTokenRequest.count({ where }),
+  ]);
+  res.json(pageOf(rows, total, page, limit));
+});
+
+export const requestTokens = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const tokens = tokenAmount(req.body?.tokens, "Tokens requested");
+  const note = text(req.body?.note, 1000) || null;
+  const record = await serializable(async (tx) => {
+    const open = await tx.companyTokenRequest.count({ where: { companyId: company.id, status: "PENDING" } });
+    if (open >= 3) fail(409, "TOO_MANY_REQUESTS", "You already have open token requests. Anandüm will get back to you.");
+    const created = await tx.companyTokenRequest.create({ data: { companyId: company.id, requestedById: req.user!.userId, tokens, note } });
+    await notifyAdmins(tx, "INVITATION_RECEIVED", "Token request", `${company.name} asked for ${tokens.toString()} more tokens.`, "COMPANY_TOKEN_REQUEST", created.id);
+    return created;
+  });
+  res.status(201).json({ record });
+});
+
+const INVITE_STATUS = ["PENDING", "ACCEPTED", "REVOKED"] as const;
+
+export const listInvites = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const { page, limit, skip, take } = paging(req.query);
+  const q = searchTerm(req.query);
+  const status = optionalOf(req.query.status, INVITE_STATUS);
+  const where: Prisma.CompanyInviteWhereInput = { companyId: company.id, ...(status ? { status } : {}), ...(q ? { OR: [{ email: q }, { name: q }] } : {}) };
+  const [rows, total, groups] = await Promise.all([
+    prisma.companyInvite.findMany({ where, skip, take, orderBy: { createdAt: "desc" } }),
+    prisma.companyInvite.count({ where }),
+    prisma.companyInvite.groupBy({ by: ["status"], where: { companyId: company.id }, _count: { _all: true } }),
+  ]);
+  const count = (key: string) => groups.find((item) => item.status === key)?._count._all || 0;
+  res.json({ ...pageOf(rows, total, page, limit), stats: { total: count("PENDING") + count("ACCEPTED") + count("REVOKED"), pending: count("PENDING"), accepted: count("ACCEPTED"), revoked: count("REVOKED") } });
+});
+
+async function deliver(company: { name: string; code: string }, inviter: string, invite: { email: string; name: string | null }) {
+  if (!mailAvailable()) return false;
+  try {
+    await sendCompanyInviteEmail(invite.email, { name: invite.name || invite.email.split("@")[0], company: company.name, inviter, link: inviteLinkOf(company.code) });
+    return true;
+  } catch (error) {
+    console.error("Company invite email failed:", error);
+    return false;
+  }
+}
+
+export const sendInvites = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const body = req.body || {};
+  const raw: { email: unknown; name?: unknown }[] = Array.isArray(body.invites) ? body.invites : Array.isArray(body.emails) ? body.emails.map((email: unknown) => ({ email })) : [];
+  if (!raw.length || raw.length > MAX_INVITES) fail(422, "INVALID_LIST", `Invite 1 to ${MAX_INVITES} people at a time.`);
+  const admin = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
+  const inviter = admin?.fullName || company.adminName || "Your company admin";
+  const results: { email: string; status: string; emailSent?: boolean }[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const email = text(item?.email, 254).toLowerCase();
+    if (!EMAIL_RE.test(email)) { results.push({ email: email || "", status: "INVALID_EMAIL" }); continue; }
+    if (seen.has(email)) continue;
+    seen.add(email);
+    const name = text(item?.name, 120) || null;
+    const member = await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" }, companyId: company.id }, select: { id: true } });
+    if (member) { results.push({ email, status: "ALREADY_MEMBER" }); continue; }
+    const existing = await prisma.companyInvite.findUnique({ where: { companyId_email: { companyId: company.id, email } } });
+    if (existing?.status === "PENDING" && Date.now() - existing.lastSentAt.getTime() < RESEND_GAP_MS) { results.push({ email, status: "RECENTLY_SENT" }); continue; }
+    const saved = existing
+      ? await prisma.companyInvite.update({ where: { id: existing.id }, data: { status: "PENDING", revokedAt: null, name: name ?? existing.name, lastSentAt: new Date(), sentCount: { increment: 1 } } })
+      : await prisma.companyInvite.create({ data: { companyId: company.id, invitedById: req.user!.userId, email, name } });
+    results.push({ email, status: "SENT", emailSent: await deliver(company, inviter, saved) });
+  }
+  res.status(201).json({ results });
+});
+
+async function ownInvite(req: any, companyId: string) {
+  return found(await prisma.companyInvite.findFirst({ where: { id: String(req.params.id), companyId } }), "Invitation");
+}
+
+export const resendInvite = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const invite = await ownInvite(req, company.id);
+  if (invite.status !== "PENDING") fail(409, "NOT_PENDING", "Only pending invitations can be resent.");
+  if (invite.sentCount >= MAX_SENDS) fail(429, "TOO_MANY_REQUESTS", "This invitation has been sent too many times.");
+  if (Date.now() - invite.lastSentAt.getTime() < RESEND_GAP_MS) fail(429, "TOO_MANY_REQUESTS", "Please wait a minute before resending.");
+  const admin = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
+  const record = await prisma.companyInvite.update({ where: { id: invite.id }, data: { lastSentAt: new Date(), sentCount: { increment: 1 } } });
+  res.json({ record, emailSent: await deliver(company, admin?.fullName || "Your company admin", record) });
+});
+
+export const revokeInvite = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const invite = await ownInvite(req, company.id);
+  if (invite.status !== "PENDING") fail(409, "NOT_PENDING", "Only pending invitations can be revoked.");
+  res.json({ record: await prisma.companyInvite.update({ where: { id: invite.id }, data: { status: "REVOKED", revokedAt: new Date() } }) });
+});
+
+export const getPlan = handled(async (req, res) => {
+  const company = await mine(req);
+  const [members, plans] = await Promise.all([prisma.user.count({ where: { companyId: company.id, status: { not: "REMOVED" } } }), planList()]);
+  const current = plans.find((item) => item.plan === company.plan);
+  res.json({
+    company: { name: company.name, industry: company.industry, location: company.location, registeredAddress: company.registeredAddress, website: company.website, email: company.email, phone: company.phone },
+    admin: { name: company.adminName, designation: company.adminDesignation, email: company.adminEmail, phone: company.adminPhone },
+    plan: {
+      plan: company.plan, name: current?.name ?? company.plan, perBerthMonthly: company.perBerthMonthly, currency: company.currency, subscriptionAmount: company.subscriptionAmount,
+      billingCycle: company.billingCycle, startDate: company.startDate, expiryDate: company.expiryDate, renewalDate: company.renewalDate, paymentStatus: company.paymentStatus, status: companyStatus(company),
+    },
+    coverage: { vessels: company.vessels, berths: company.berths, linked: members, coverageLeft: Math.max(0, company.berths - members) },
+    tokens: { included: company.includedTokens, available: company.tokenBalance },
+    benefits: benefitsOf(company.plan),
+    inviteLink: inviteLinkOf(company.code),
+  });
+});
+
+export const getInviteLink = handled(async (req, res) => {
+  const company = await mineActive(req);
+  res.json({ code: company.code, link: inviteLinkOf(company.code) });
+});
+
+export const regenerateInviteLink = handled(async (req, res) => {
+  const company = await mineActive(req);
+  const updated = await serializable(async (tx) => {
+    const next = await tx.company.update({ where: { id: company.id }, data: { code: await newCompanyCode(tx, company.name) } });
+    await audit(tx, { actorId: req.user!.userId, action: "COMPANY_LINK_REGENERATED", targetType: "COMPANY", targetId: company.id, reason: "Regenerated by company admin" });
+    return next;
+  });
+  res.json({ code: updated.code, link: inviteLinkOf(updated.code) });
+});
+
+export const activateAdmin = handled(async (req, res) => {
+  const token = text(req.body?.token, 100);
+  if (!token) fail(422, "MISSING_FIELD", "Activation token is required.");
+  const userId = req.user!.userId;
+  const company = await serializable(async (tx) => {
+    const match = await tx.company.findUnique({ where: { adminActivationToken: token } });
+    if (!match) return fail(404, "INVALID_TOKEN", "This activation link is not valid anymore.");
+    const user = found(await tx.user.findUnique({ where: { id: userId }, select: { email: true, companyId: true, role: true, status: true } }), "User");
+    if (user.role !== "USER" || user.status === "REMOVED") fail(403, "NOT_ALLOWED", "This account cannot become a company admin.");
+    if (user.email.toLowerCase() !== (match.adminEmail || "").toLowerCase()) fail(403, "WRONG_ACCOUNT", "Sign in with the email address your company approved.");
+    if (user.companyId && user.companyId !== match.id) fail(409, "ALREADY_LINKED", "This account belongs to another company.");
+    const updated = await tx.company.update({ where: { id: match.id }, data: { adminUserId: userId, adminActivationToken: null } });
+    if (user.companyId) await tx.user.update({ where: { id: userId }, data: { companyId: null, companyJoinedAt: null } });
+    await audit(tx, { actorId: userId, action: "COMPANY_ADMIN_ACTIVATED", targetType: "COMPANY", targetId: match.id, reason: "Admin activated their account" });
+    return updated;
+  });
+  res.json({ company: { id: company.id, name: company.name, plan: company.plan } });
+});

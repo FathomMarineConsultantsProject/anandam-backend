@@ -2,6 +2,8 @@ import { randomInt } from "node:crypto";
 import { fail } from "../controllers/superadmin/shared";
 import type { Tx } from "./platform.service";
 
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
 export const PLANS = ["ESSENTIAL", "PLUS", "COMPLETE"] as const;
 
 export const expiryCutoff = () => new Date(Date.now() - 86400000);
@@ -12,7 +14,7 @@ export const companyStatus = (company: { suspendedAt: Date | null; expiryDate: D
 export async function newCompanyCode(tx: Tx, name: string) {
   const prefix = (name.replace(/[^a-z]/gi, "").toUpperCase() + "ANM").slice(0, 3);
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    const code = `${prefix}-${randomInt(1000, 10000)}`;
+    const code = `${prefix}-${Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("")}`;
     if (!(await tx.company.findUnique({ where: { code }, select: { id: true } }))) return code;
   }
   return fail(503, "CODE_UNAVAILABLE", "Could not create a company code. Please try again.");

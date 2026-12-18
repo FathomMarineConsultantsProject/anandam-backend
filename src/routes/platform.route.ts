@@ -67,6 +67,14 @@ restricted.patch("/companies/:id/status", fleet.changeCompanyStatus);
 restricted.get("/companies/:id/users", fleet.listCompanyUsers);
 restricted.post("/companies/:id/users", fleet.addCompanyUsers);
 restricted.delete("/companies/:id/users", fleet.removeCompanyUsers);
+restricted.post("/companies/:id/invite-link/regenerate", fleet.regenerateCompanyLink);
+restricted.post("/companies/:id/admin/resend", fleet.resendAdminActivation);
+restricted.post("/companies/:id/tokens", fleet.topUpCompanyTokens);
+restricted.get("/company-token-requests", fleet.listTokenRequests);
+restricted.post("/company-token-requests/:id/resolve", fleet.resolveTokenRequest);
+restricted.get("/fleet-care/plans", fleet.getFleetPlans);
+restricted.put("/fleet-care/plans", fleet.updateFleetPlans);
+restricted.patch("/fleet-care/plans/:plan", fleet.updateFleetPlan);
 
 restricted.get("/proposals", fleet.listProposals);
 restricted.get("/proposals/export", fleet.exportProposals);

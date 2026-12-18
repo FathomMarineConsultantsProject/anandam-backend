@@ -464,3 +464,36 @@ export async function sendPlatformInviteEmail(email: string, input: { name: stri
     `),
   });
 }
+
+
+export async function sendCompanyApprovedEmail(email: string, input: { name: string; company: string; plan: string; signInUrl: string; activateUrl: string | null }) {
+  const action = input.activateUrl
+    ? { text: `Create your account with this email and activate your admin access: ${input.activateUrl}`, html: `<p><a href="${input.activateUrl}">Create your account and activate admin access</a></p><p>Sign up with this email address (${escapeHtml(email)}), then open the link again if asked.</p>` }
+    : { text: `Sign in to open your company dashboard: ${input.signInUrl}`, html: `<p><a href="${input.signInUrl}">Sign in to your company dashboard</a></p>` };
+  return transporter.sendMail({
+    from: process.env.SMTP_FROM,
+    to: email,
+    subject: `${input.company} is approved on Anandüm Fleet Care`,
+    text: `Hi ${input.name},\n\nYour ${input.plan.toLowerCase()} Fleet Care plan for ${input.company} is approved.\n\n${action.text}`,
+    html: frame("Your Fleet Care plan is approved", `
+      <p>Hi ${escapeHtml(input.name)},</p>
+      <p>Your <strong>${escapeHtml(input.plan.toLowerCase())}</strong> Fleet Care plan for <strong>${escapeHtml(input.company)}</strong> is approved.</p>
+      ${action.html}
+    `),
+  });
+}
+
+export async function sendCompanyInviteEmail(email: string, input: { name: string; company: string; inviter: string; link: string }) {
+  return transporter.sendMail({
+    from: process.env.SMTP_FROM,
+    to: email,
+    subject: `${input.company} invited you to Anandüm`,
+    text: `Hi ${input.name},\n\n${input.inviter} at ${input.company} invited you to join the company's wellbeing plan on Anandüm.\n\nJoin here: ${input.link}\n\nIf you don't know ${input.company}, ignore this email.`,
+    html: frame("You're invited to join your company on Anandüm", `
+      <p>Hi ${escapeHtml(input.name)},</p>
+      <p><strong>${escapeHtml(input.inviter)}</strong> at <strong>${escapeHtml(input.company)}</strong> invited you to join the company's wellbeing plan on Anandüm.</p>
+      <p><a href="${input.link}">Join ${escapeHtml(input.company)}</a></p>
+      <p>If you don't know ${escapeHtml(input.company)}, ignore this email.</p>
+    `),
+  });
+}

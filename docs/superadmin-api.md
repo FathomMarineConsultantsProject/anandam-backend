@@ -127,8 +127,16 @@ The sections follow the Figma "Super Admin" screens, in the same order.
 | Linked users | `GET /companies/:id/users` | |
 | Add users | `POST /companies/:id/users` | `userIds[]` |
 | Remove users | `DELETE /companies/:id/users` | `userIds[]` or `all: true` |
+| Copy invite link | in `GET /companies/:id` as `inviteLink` | |
+| New invite link | `POST /companies/:id/invite-link/regenerate` | the old link stops working |
+| Send the admin their sign-in or activation email again | `POST /companies/:id/admin/resend` | |
+| Add tokens to the company pool | `POST /companies/:id/tokens` | `tokens`, optional `reason` |
 
-- The company code is created automatically.
+- The company code is created automatically. It is part of the invite link, `inviteLink`.
+- Companies are normally created by accepting a proposal (below). `POST /companies` is for adding one by hand.
+- Changing `adminEmail` moves the company admin seat to the new address and emails them.
+- The admin tag shows by itself for that email. If the person has no account yet, `adminPendingActivation` is true until they sign up and open the activation link.
+- `tokens.allocated` in the drawer is what the company admin has handed out to members.
 - Other fields: `industry, location, registeredAddress, website, phone, adminName, adminDesignation, adminEmail, adminPhone, perBerthMonthly, currency, billingCycle, includedTokens, startDate, expiryDate, paymentStatus, fleetTypes[], crewNationalities[]`.
 - Sending a new `startDate` records a renewal, unpaid unless you also send `paymentStatus`.
 
@@ -136,10 +144,35 @@ The sections follow the Figma "Super Admin" screens, in the same order.
 
 | On screen | Call | Send |
 |---|---|---|
-| List and cards | `GET /proposals` | `status=NEW\|IN_DISCUSSION\|CLOSED` |
+| List and cards | `GET /proposals` | `status=PENDING\|IN_DISCUSSION\|ACCEPTED\|REJECTED` |
 | Export | `GET /proposals/export` | same |
 | Drawer | `GET /proposals/:id` | |
 | Change status, add note | `PATCH /proposals/:id` | `status, notes` |
+
+- Cards: New requests = `stats.newRequests` (pending), In discussion = `stats.inDiscussion`, Closed = `stats.closed` (accepted plus rejected). `stats.accepted` and `stats.rejected` are there too.
+- Saving `ACCEPTED` is the approval. It creates the company, marks it paid, makes the invite link, gives it its included tokens (30 per berth, or send `includedTokens`) and emails the admin. The response has `company` and `emailSent`.
+- To record the outside payment, send `paymentReference` and, if the plan starts on another day, `startDate`.
+- An accepted proposal cannot go back. A second proposal from the same work email is refused with `COMPANY_EXISTS`.
+- The proposal form's `role`, `crewPerVessel`, `contractMonths` and `message` come back on the list and drawer.
+
+### Plan prices
+
+| On screen | Call | Send |
+|---|---|---|
+| Read prices | `GET /fleet-care/plans` | |
+| Edit all three | `PUT /fleet-care/plans` | `plans: [{ plan, perBerthMonthly, currency? }]`, any of the three |
+| Edit one | `PATCH /fleet-care/plans/:plan` | `perBerthMonthly`, optional `currency` |
+
+- The public page starts at USD 9, 16 and 26 per berth per month. These calls change what the page and every new proposal use. Existing proposals and companies keep their price.
+
+### Company token requests
+
+| On screen | Call | Send |
+|---|---|---|
+| Queue | `GET /company-token-requests` | `status=PENDING\|FULFILLED\|DECLINED` |
+| Handle one | `POST /company-token-requests/:id/resolve` | `action=FULFIL\|DECLINE`, optional `tokens` (to give a different amount) |
+
+- Fulfilling adds the tokens to the company pool and tells the company admin.
 
 ## 8. Bookings
 
@@ -175,9 +208,8 @@ Companies, proposal requests, programmes and ports only get data through these.
 
 | Who | Call | Send |
 |---|---|---|
-| Anyone (proposal form) | `POST /company/proposals` | `company, contactName, email, plan, vessels, berths`, optional `phone, amount, perBerthMonthly` |
-| Member | `POST /company/join` | `code` |
-| Member | `GET /company/me` | |
+| Anyone (proposal form) | `POST /company/proposals` | see the [Fleet Care guide](fleetcare-api.md) |
+| Member | `POST /company/join`, `POST /company/leave`, `GET /company/me` | see the [Fleet Care guide](fleetcare-api.md) |
 | Signed in | `GET /programmes` | |
 | Signed in | `POST /programmes/:id/enrol`, `DELETE /programmes/:id/enrol` | `source` |
 | Practitioner | `GET /programmes/mine`, `POST /programmes`, `PATCH /programmes/:id` | `name, type, category, description, coverImageUrl, audience, format, venue, address, startDate, endDate, startTime, timeZone, durationMinutes, sessions, frequency, capacity, price, currency, status` |

@@ -149,6 +149,9 @@ export async function removeAccount(actorId: string, userId: string, reason: str
     await assertNothingInFlight(tx, userId);
     const keepRecords = await moneyHistory(tx, userId);
     const files = await filesOf(tx, userId);
+  await tx.company.updateMany({ where: { adminUserId: userId }, data: { adminUserId: null } });
+  await tx.companyTokenAllocationUser.updateMany({ where: { userId }, data: { userName: "Removed user" } });
+  await tx.companyInvite.updateMany({ where: { acceptedUserId: userId }, data: { email: `removed-${userId}@removed.invalid`, name: null } });
     if (keepRecords) await eraseAccount(tx, userId, user.email);
     else await deleteAccount(tx, userId, user.email);
     await audit(tx, {

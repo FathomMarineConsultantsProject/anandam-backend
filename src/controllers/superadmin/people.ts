@@ -14,17 +14,18 @@ const ACTIVE_WINDOW_DAYS = 30;
 const USER_TYPES = ["SEAFARER", "FAMILY", "INDIVIDUAL", "PRACTITIONER", "RESORT_OWNER", "SUPER_ADMIN"] as const;
 
 const seafarerWhere: Prisma.UserWhereInput = { OR: [{ AND: [{ rank: { not: null } }, { rank: { not: "" } }] }, { AND: [{ vessel: { not: null } }, { vessel: { not: "" } }] }] };
+const MEMBER_ROLES: UserRole[] = ["USER", "COMPANY_ADMIN"];
 const familyWhere: Prisma.UserWhereInput = { familyMembership: { is: { role: { not: "OWNER" } } } };
 
 export function userTypeWhere(type: (typeof USER_TYPES)[number]): Prisma.UserWhereInput {
   if (type === "PRACTITIONER" || type === "RESORT_OWNER" || type === "SUPER_ADMIN") return { role: type };
-  if (type === "SEAFARER") return { role: "USER", ...seafarerWhere };
-  if (type === "FAMILY") return { role: "USER", NOT: seafarerWhere, ...familyWhere };
-  return { role: "USER", NOT: [seafarerWhere, familyWhere] };
+  if (type === "SEAFARER") return { role: { in: MEMBER_ROLES }, ...seafarerWhere };
+  if (type === "FAMILY") return { role: { in: MEMBER_ROLES }, NOT: seafarerWhere, ...familyWhere };
+  return { role: { in: MEMBER_ROLES }, NOT: [seafarerWhere, familyWhere] };
 }
 
 export function userType(user: { role: UserRole; rank: string | null; vessel: string | null; familyMembership: { role: string } | null }) {
-  if (user.role !== "USER") return user.role;
+  if (user.role !== "USER" && user.role !== "COMPANY_ADMIN") return user.role;
   if (user.rank || user.vessel) return "SEAFARER";
   return user.familyMembership && user.familyMembership.role !== "OWNER" ? "FAMILY" : "INDIVIDUAL";
 }

@@ -12,6 +12,15 @@ For the Fleet Care page, the company admin dashboard and company members. The Su
 - Everything under `/company/admin` belongs to the signed-in company admin and only shows their own company. A super admin can add `?companyId=` to look at any company.
 - If the company is suspended or expired, every `/company/admin` call except `/plan` returns `409 COMPANY_NOT_ACTIVE`.
 
+## The Company Admin role
+
+- A company's admin has the role `COMPANY_ADMIN`. It comes from `role` in the sign-in and `/auth/me` responses.
+- It is still a member account: they keep every member screen (Home, Day, Mood, Work/rest, Fitness, Marketplace, Emergency, appointments) and get the Admin tab on top. Show the Admin tab when `role` is `COMPANY_ADMIN`.
+- The role is set when super admin accepts the proposal and the admin's account is linked, or when the admin activates with the emailed token.
+- It goes back to `USER` when super admin changes the company's admin email, clears it, or deletes the company.
+- After sign-in, `COMPANY_ADMIN` goes to the normal dashboard with the Admin tab, not to a separate app.
+- `GET /company/me` also returns `isAdmin` and `adminOf` for the same purpose.
+
 ## How a company gets set up
 
 1. A visitor builds a plan on the Fleet Care page and submits the proposal form.
@@ -29,8 +38,9 @@ For the Fleet Care page, the company admin dashboard and company members. The Su
 | Submit proposal | `POST /company/proposals` (anyone) | `company, contactName, email, role, plan, vessels, crewPerVessel, contractMonths`, optional `phone, message` |
 
 - `plans` gives `plan, name, tagline, popular, highlights[], perBerthMonthly, currency`. The prices are whatever super admin set.
-- `features` gives the comparison table: `rows [{ label, values { ESSENTIAL, PLUS, COMPLETE } }]`. A value is `true`, `false` or text.
-- `contractMonths` is 4, 6, 9 or 12.
+- `features` gives the comparison table: `rows [{ label, values { ESSENTIAL, PLUS, COMPLETE } }]`. A value is `true`, `false` or text, and `note` is the small grey line under the label (or null).
+- `contractMonths` is 4, 6, 9 or 11.
+- The quote also returns `coverage`, which fills the six summary cards: `berths, seafarersCovered, familyMembers, familyIncluded, wellnessCreditsPerSeafarer, counsellingSessionsPerSeafarer` (null means no yearly limit) and `cadetsAndTrainees` ("Free"). Family members are worked out as 2.4 per seafarer covered, from the sample numbers in the design. On Essential, `familyIncluded` is false because families are an add-on there.
 - The quote returns `berths` (vessels times crew per vessel), `annualAmount`, `contractAmount`, `perBerthMonthly`, `currency`, `seafarersCovered`, `includedTokens`. The amount on a submitted proposal is worked out again on the server, so a changed price in the browser has no effect.
 - Submitting returns `201` with `id, status, quote`. One email can send 3 proposals a day.
 - `name` also works for `contactName`, and `notes` for `message`.
@@ -89,7 +99,7 @@ Returns:
 | Remove a member | `DELETE /company/admin/users/:id` | |
 
 - `stats`: `totalMembers, crewMembers, familyMembers, lowTokens`.
-- Row: `id, name, email, memberType (CREW or FAMILY), tokensAllocated, tokensLeft, joinedAt`.
+- Row: `id, name, email, memberType (CREW or FAMILY), userType (SEAFARER, FAMILY or INDIVIDUAL, the tag in the allocation pop-up), tokensAllocated, tokensLeft, joinedAt`.
 - The drawer returns `name, email, country, memberType, memberSince, tokensLeft`, `tokens { totalAllocated, lastAllocationAt, history [{ allocationId, tokens, date }] }` and `family { total, connections [{ name, relation, joined, joinedAt }], memberOf }`. There is no phone number: the app does not store one for members.
 - Rows and the drawer carry `status` (`ACTIVE` or `SUSPENDED`). Suspending blocks that person's whole Anandüm sign-in and signs them out, not just their company membership. Reactivating restores it. Both return `{ id, status, changed }`.
 - Removing unlinks the person from the company. Their Anandüm account and any tokens they already received stay. The company admin cannot see or add other Anandüm users.
@@ -131,16 +141,19 @@ Returns:
 
 | On screen | Call | Send |
 |---|---|---|
-| KPIs and history | `GET /company/admin/invites` | `status=PENDING\|ACCEPTED\|REVOKED`, `q`, `page` |
-| Send invitations | `POST /company/admin/invites` | `invites: [{ email, name? }]` or `emails: []`, up to 25 |
-| Resend | `POST /company/admin/invites/:id/resend` | |
-| Revoke | `POST /company/admin/invites/:id/revoke` | |
+| KPIs and history | `GET /company/admin/invites` | `status=PENDING\|ACCEPTED\|EXPIRED\|CANCELLED`, `type=USER\|FAMILY`, `q`, `page` |
+| Invitation drawer | `GET /company/admin/invites/:id` | |
+| Send invitations | `POST /company/admin/invites` | `invites: [{ email, name?, invitedAs?, message? }]` or `emails: []`, up to 25. `invitedAs` is `USER` (default) or `FAMILY` (also accepts `FAMILY_MEMBER`). `message` can also be sent once at the top level for everyone. |
+| Resend | `POST /company/admin/invites/:id/resend` | pending or expired only |
+| Cancel | `POST /company/admin/invites/:id/cancel` | pending only (`/revoke` does the same) |
 | Copy invite link | `GET /company/admin/invite-link` | |
 | Make a new link | `POST /company/admin/invite-link/regenerate` | the old link stops working |
 
-- `stats`: `total, pending, accepted, revoked`.
-- Sending returns `results [{ email, status, emailSent }]` with `status` one of `SENT, ALREADY_MEMBER, RECENTLY_SENT, INVALID_EMAIL`.
-- Every invite email carries the company's one shared link. Revoking only cancels that invitation record in the list. To stop the shared link, make a new one.
+- `stats`: `total, pending, accepted, expired, cancelled`. The Figma cards show total, pending and accepted.
+- Row and drawer: `id, name, email, invitedAs, message, status, sentAt, expiresAt, sentCount`. "Invited as" shows User or Family member from `invitedAs`. "Personal message" shows `message` or a dash.
+- An invitation expires 14 days after it was last sent. After that its `status` reads `EXPIRED` and only Resend is offered. Resending starts a new 14 days.
+- Sending returns `results [{ email, id, status, emailSent }]` with `status` one of `SENT, ALREADY_MEMBER, RECENTLY_SENT, INVALID_EMAIL, INVALID_TYPE`.
+- Every invite email carries the company's one shared link, plus the personal message if there is one. The link itself never expires. Expiry and cancelling only change that invitation record in the list. To stop the shared link, make a new one. Someone who joins through the link is marked `ACCEPTED` whatever the record said.
 - Resend waits a minute between sends and stops after 10.
 
 ### Company Plan

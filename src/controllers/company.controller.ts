@@ -13,7 +13,7 @@ export const getPlans = handled(async (_req, res) => {
 });
 
 function quoteInput(body: any) {
-  const months = whole(body?.contractMonths ?? 12, "Contract months", 1, 60);
+  const months = whole(body?.contractMonths ?? 4, "Contract months", 1, 60);
   if (!(CONTRACT_MONTHS as readonly number[]).includes(months)) fail(422, "INVALID_VALUE", `Contract months must be one of ${CONTRACT_MONTHS.join(", ")}.`);
   return {
     plan: oneOf(body?.plan, PLANS, "Plan"),
@@ -74,12 +74,12 @@ export const joinCompany = handled(async (req, res) => {
     const match = await tx.company.findUnique({ where: { code }, select: { id: true, adminUserId: true } });
     if (!match) return fail(404, "INVALID_CODE", "That company code was not recognised.");
     const user = await tx.user.findUnique({ where: { id: userId }, select: { companyId: true, role: true, email: true } });
-    if (user?.role !== "USER") return fail(403, "NOT_A_MEMBER", "Company codes are for member accounts.");
+    if (user?.role !== "USER" && user?.role !== "COMPANY_ADMIN") return fail(403, "NOT_A_MEMBER", "Company codes are for member accounts.");
     if (match.adminUserId === userId) return fail(409, "IS_COMPANY_ADMIN", "You are this company's admin.");
     if (user.companyId && user.companyId !== match.id) return fail(409, "ALREADY_LINKED", "You are already linked to another company.");
     const linked = (await linkUsers(tx, match.id, [userId])).company;
     await tx.companyInvite.updateMany({
-      where: { companyId: match.id, email: user.email.toLowerCase(), status: { in: ["PENDING", "REVOKED"] } },
+      where: { companyId: match.id, email: user.email.toLowerCase(), status: { in: ["PENDING", "CANCELLED"] } },
       data: { status: "ACCEPTED", acceptedUserId: userId, acceptedAt: new Date() },
     });
     return linked;

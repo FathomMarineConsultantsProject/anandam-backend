@@ -483,15 +483,16 @@ export async function sendCompanyApprovedEmail(email: string, input: { name: str
   });
 }
 
-export async function sendCompanyInviteEmail(email: string, input: { name: string; company: string; inviter: string; link: string }) {
+export async function sendCompanyInviteEmail(email: string, input: { name: string; company: string; inviter: string; link: string; message?: string | null }) {
   return transporter.sendMail({
     from: process.env.SMTP_FROM,
     to: email,
     subject: `${input.company} invited you to Anandüm`,
-    text: `Hi ${input.name},\n\n${input.inviter} at ${input.company} invited you to join the company's wellbeing plan on Anandüm.\n\nJoin here: ${input.link}\n\nIf you don't know ${input.company}, ignore this email.`,
+    text: `Hi ${input.name},\n\n${input.inviter} at ${input.company} invited you to join the company's wellbeing plan on Anandüm.${input.message ? `\n\n"${input.message}"` : ""}\n\nJoin here: ${input.link}\n\nIf you don't know ${input.company}, ignore this email.`,
     html: frame("You're invited to join your company on Anandüm", `
       <p>Hi ${escapeHtml(input.name)},</p>
       <p><strong>${escapeHtml(input.inviter)}</strong> at <strong>${escapeHtml(input.company)}</strong> invited you to join the company's wellbeing plan on Anandüm.</p>
+      ${input.message ? `<p><em>${escapeHtml(input.message)}</em></p>` : ""}
       <p><a href="${input.link}">Join ${escapeHtml(input.company)}</a></p>
       <p>If you don't know ${escapeHtml(input.company)}, ignore this email.</p>
     `),

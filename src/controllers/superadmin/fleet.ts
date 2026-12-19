@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { companyStatus, expiryCutoff, linkUsers, newCompanyCode, PLANS } from "../../services/company.service";
-import { activateAccount, activationLinkOf, assignAdmin, frontendOrigin, inviteLinkOf, planList } from "../../services/fleetcare.service";
+import { activateAccount, activationLinkOf, assignAdmin, frontendOrigin, inviteLinkOf, planList, syncAdminRoles } from "../../services/fleetcare.service";
 import { prisma, serializable, type Tx } from "../../services/platform.service";
 import { audit, notify } from "../../services/records";
 import { handled } from "../../utils/handled";
@@ -248,6 +248,7 @@ export const deleteCompany = handled(async (req, res) => {
     await tx.companyTokenAllocation.deleteMany({ where: { companyId: id } });
     await tx.proposalRequest.updateMany({ where: { companyId: id }, data: { companyId: null } });
     await tx.company.delete({ where: { id } });
+    await syncAdminRoles(tx, [company.adminUserId]);
     await audit(tx, {
       actorId: req.user!.userId, action: "COMPANY_REMOVED", targetType: "COMPANY", targetId: id,
       reason: text(req.body?.reason, 500) || "Removed by super admin", before: { name: company.name, plan: company.plan },

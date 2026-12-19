@@ -8,7 +8,7 @@ import { creditTokensInTransaction } from "../services/token.service";
 import { handled } from "../utils/handled";
 import { mailAvailable, sendCompanyInviteEmail } from "../utils/mailer";
 import { DAY, EXPORT_LIMIT, EMAIL_RE, fail, found, optionalOf, pageOf, paging, searchTerm, sendCsv, text } from "./superadmin/shared";
-import { userTypeWhere } from "./superadmin/people";
+import { userType, userTypeWhere } from "./superadmin/people";
 
 const COMPANY_ALLOCATION = "COMPANY_ALLOCATION";
 const MAX_INVITES = 25;
@@ -50,7 +50,7 @@ export const listUsers = handled(async (req, res) => {
   const where: Prisma.UserWhereInput = { AND: and };
   const base: Prisma.UserWhereInput = { companyId: company.id, status: { not: "REMOVED" } };
   const [rows, total, all, familyCount, low] = await Promise.all([
-    prisma.user.findMany({ where, skip, take, orderBy: { companyJoinedAt: "desc" }, select: { id: true, fullName: true, email: true, status: true, companyJoinedAt: true, tokenWallet: { select: { balance: true } } } }),
+    prisma.user.findMany({ where, skip, take, orderBy: { companyJoinedAt: "desc" }, select: { id: true, fullName: true, email: true, status: true, role: true, rank: true, vessel: true, familyMembership: { select: { role: true } }, companyJoinedAt: true, tokenWallet: { select: { balance: true } } } }),
     prisma.user.count({ where }),
     prisma.user.count({ where: base }),
     prisma.user.count({ where: { AND: [base, family] } }),
@@ -61,7 +61,7 @@ export const listUsers = handled(async (req, res) => {
   const allocated = new Map(given.map((item) => [item.userId, item._sum.amount || new Prisma.Decimal(0)]));
   res.json({
     ...pageOf(rows.map((row) => ({
-      id: row.id, name: row.fullName, email: row.email, status: row.status, memberType: memberType({ fam: familyIds.has(row.id) }),
+      id: row.id, name: row.fullName, email: row.email, status: row.status, memberType: memberType({ fam: familyIds.has(row.id) }), userType: userType(row),
       tokensAllocated: allocated.get(row.id) ?? 0, tokensLeft: row.tokenWallet?.balance ?? 0, joinedAt: row.companyJoinedAt,
     })), total, page, limit),
     stats: { totalMembers: all, crewMembers: all - familyCount, familyMembers: familyCount, lowTokens: low, lowTokenLimit: LOW_TOKEN_LIMIT },
@@ -73,7 +73,7 @@ export const getUser = handled(async (req, res) => {
   const id = String(req.params.id);
   const member = await prisma.user.findFirst({
     where: { id, companyId: company.id, status: { not: "REMOVED" } },
-    select: { id: true, fullName: true, email: true, status: true, homeCountry: true, companyJoinedAt: true, createdAt: true, tokenWallet: { select: { balance: true } } },
+    select: { id: true, fullName: true, email: true, status: true, role: true, rank: true, vessel: true, familyMembership: { select: { role: true } }, homeCountry: true, companyJoinedAt: true, createdAt: true, tokenWallet: { select: { balance: true } } },
   });
   if (!member) fail(404, "NOT_FOUND", "That person is not a member of your company.");
   const [isFamily, history, owned, linked] = await Promise.all([
@@ -90,7 +90,7 @@ export const getUser = handled(async (req, res) => {
     ...owned.flatMap((family) => family.invites.map((item) => ({ name: item.email, relation: item.relation, joined: false, joinedAt: null }))),
   ];
   res.json({
-    id: member.id, name: member.fullName, email: member.email, status: member.status, country: member.homeCountry, memberType: memberType({ fam: isFamily > 0 }),
+    id: member.id, name: member.fullName, email: member.email, status: member.status, country: member.homeCountry, memberType: memberType({ fam: isFamily > 0 }), userType: userType(member),
     memberSince: member.companyJoinedAt ?? member.createdAt, tokensLeft: member.tokenWallet?.balance ?? 0,
     tokens: { totalAllocated: total, lastAllocationAt: ordered[0]?.date ?? null, history: ordered },
     family: { total: connections.length, connections, memberOf: linked ? { owner: linked.family.owner.fullName, relation: linked.relation } : null },

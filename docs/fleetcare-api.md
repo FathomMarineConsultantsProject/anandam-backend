@@ -38,8 +38,9 @@ For the Fleet Care page, the company admin dashboard and company members. The Su
 | Submit proposal | `POST /company/proposals` (anyone) | `company, contactName, email, role, plan, vessels, crewPerVessel, contractMonths`, optional `phone, message` |
 
 - `plans` gives `plan, name, tagline, popular, highlights[], perBerthMonthly, currency`. The prices are whatever super admin set.
-- `features` gives the comparison table: `rows [{ label, values { ESSENTIAL, PLUS, COMPLETE } }]`. A value is `true`, `false` or text.
+- `features` gives the comparison table: `rows [{ label, values { ESSENTIAL, PLUS, COMPLETE } }]`. A value is `true`, `false` or text, and `note` is the small grey line under the label (or null).
 - `contractMonths` is 4, 6, 9 or 12.
+- The quote also returns `coverage`, which fills the six summary cards: `berths, seafarersCovered, familyMembers, familyIncluded, wellnessCreditsPerSeafarer, counsellingSessionsPerSeafarer` (null means no yearly limit) and `cadetsAndTrainees` ("Free"). Family members are worked out as 2.4 per seafarer covered, from the sample numbers in the design. On Essential, `familyIncluded` is false because families are an add-on there.
 - The quote returns `berths` (vessels times crew per vessel), `annualAmount`, `contractAmount`, `perBerthMonthly`, `currency`, `seafarersCovered`, `includedTokens`. The amount on a submitted proposal is worked out again on the server, so a changed price in the browser has no effect.
 - Submitting returns `201` with `id, status, quote`. One email can send 3 proposals a day.
 - `name` also works for `contactName`, and `notes` for `message`.
@@ -98,7 +99,7 @@ Returns:
 | Remove a member | `DELETE /company/admin/users/:id` | |
 
 - `stats`: `totalMembers, crewMembers, familyMembers, lowTokens`.
-- Row: `id, name, email, memberType (CREW or FAMILY), tokensAllocated, tokensLeft, joinedAt`.
+- Row: `id, name, email, memberType (CREW or FAMILY), userType (SEAFARER, FAMILY or INDIVIDUAL, the tag in the allocation pop-up), tokensAllocated, tokensLeft, joinedAt`.
 - The drawer returns `name, email, country, memberType, memberSince, tokensLeft`, `tokens { totalAllocated, lastAllocationAt, history [{ allocationId, tokens, date }] }` and `family { total, connections [{ name, relation, joined, joinedAt }], memberOf }`. There is no phone number: the app does not store one for members.
 - Rows and the drawer carry `status` (`ACTIVE` or `SUSPENDED`). Suspending blocks that person's whole Anandüm sign-in and signs them out, not just their company membership. Reactivating restores it. Both return `{ id, status, changed }`.
 - Removing unlinks the person from the company. Their Anandüm account and any tokens they already received stay. The company admin cannot see or add other Anandüm users.

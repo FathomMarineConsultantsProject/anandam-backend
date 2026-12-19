@@ -283,7 +283,7 @@ export async function overviewExtras() {
   const now = new Date();
   const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const [members, resorts, companies, totals] = await Promise.all([
-    prisma.user.count({ where: { role: "USER", status: { not: "REMOVED" } } }),
+    prisma.user.count({ where: { role: { in: ["USER", "COMPANY_ADMIN"] }, status: { not: "REMOVED" } } }),
     prisma.resortProperty.count(),
     prisma.company.count(),
     tokenTotals(month),

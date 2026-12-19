@@ -13,6 +13,7 @@ enum UserRole {
   PRACTITIONER
   RESORT_OWNER
   SUPER_ADMIN
+  COMPANY_ADMIN
 }
 
 enum PractitionerApprovalStatus {

@@ -12,6 +12,15 @@ For the Fleet Care page, the company admin dashboard and company members. The Su
 - Everything under `/company/admin` belongs to the signed-in company admin and only shows their own company. A super admin can add `?companyId=` to look at any company.
 - If the company is suspended or expired, every `/company/admin` call except `/plan` returns `409 COMPANY_NOT_ACTIVE`.
 
+## The Company Admin role
+
+- A company's admin has the role `COMPANY_ADMIN`. It comes from `role` in the sign-in and `/auth/me` responses.
+- It is still a member account: they keep every member screen (Home, Day, Mood, Work/rest, Fitness, Marketplace, Emergency, appointments) and get the Admin tab on top. Show the Admin tab when `role` is `COMPANY_ADMIN`.
+- The role is set when super admin accepts the proposal and the admin's account is linked, or when the admin activates with the emailed token.
+- It goes back to `USER` when super admin changes the company's admin email, clears it, or deletes the company.
+- After sign-in, `COMPANY_ADMIN` goes to the normal dashboard with the Admin tab, not to a separate app.
+- `GET /company/me` also returns `isAdmin` and `adminOf` for the same purpose.
+
 ## How a company gets set up
 
 1. A visitor builds a plan on the Fleet Care page and submits the proposal form.

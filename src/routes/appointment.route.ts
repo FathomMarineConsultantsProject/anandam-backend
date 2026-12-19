@@ -28,7 +28,8 @@ router.use(
 
 router.use(
   requireRole(
-    UserRole.USER
+    UserRole.USER,
+    UserRole.COMPANY_ADMIN
   )
 );
 

@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { companyStatus, newCompanyCode } from "../services/company.service";
 import { monthPeriod, periodOf, reportHistory, wellbeingReport, writeReportPdf } from "../services/companyReport.service";
-import { activeAdminCompany, adminCompany, benefitsOf, inviteLinkOf, LOW_TOKEN_LIMIT, planList } from "../services/fleetcare.service";
+import { activeAdminCompany, adminCompany, benefitsOf, inviteLinkOf, LOW_TOKEN_LIMIT, planList, syncAdminRoles } from "../services/fleetcare.service";
 import { prisma, serializable } from "../services/platform.service";
 import { audit, notifyAdmins } from "../services/records";
 import { creditTokensInTransaction } from "../services/token.service";
@@ -421,11 +421,12 @@ export const activateAdmin = handled(async (req, res) => {
     const match = await tx.company.findUnique({ where: { adminActivationToken: token } });
     if (!match) return fail(404, "INVALID_TOKEN", "This activation link is not valid anymore.");
     const user = found(await tx.user.findUnique({ where: { id: userId }, select: { email: true, companyId: true, role: true, status: true } }), "User");
-    if (user.role !== "USER" || user.status === "REMOVED") fail(403, "NOT_ALLOWED", "This account cannot become a company admin.");
+    if ((user.role !== "USER" && user.role !== "COMPANY_ADMIN") || user.status === "REMOVED") fail(403, "NOT_ALLOWED", "This account cannot become a company admin.");
     if (user.email.toLowerCase() !== (match.adminEmail || "").toLowerCase()) fail(403, "WRONG_ACCOUNT", "Sign in with the email address your company approved.");
     if (user.companyId && user.companyId !== match.id) fail(409, "ALREADY_LINKED", "This account belongs to another company.");
     const updated = await tx.company.update({ where: { id: match.id }, data: { adminUserId: userId, adminActivationToken: null } });
     if (user.companyId) await tx.user.update({ where: { id: userId }, data: { companyId: null, companyJoinedAt: null } });
+    await syncAdminRoles(tx, [match.adminUserId, userId]);
     await audit(tx, { actorId: userId, action: "COMPANY_ADMIN_ACTIVATED", targetType: "COMPANY", targetId: match.id, reason: "Admin activated their account" });
     return updated;
   });

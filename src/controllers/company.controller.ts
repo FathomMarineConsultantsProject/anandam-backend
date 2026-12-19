@@ -74,7 +74,7 @@ export const joinCompany = handled(async (req, res) => {
     const match = await tx.company.findUnique({ where: { code }, select: { id: true, adminUserId: true } });
     if (!match) return fail(404, "INVALID_CODE", "That company code was not recognised.");
     const user = await tx.user.findUnique({ where: { id: userId }, select: { companyId: true, role: true, email: true } });
-    if (user?.role !== "USER") return fail(403, "NOT_A_MEMBER", "Company codes are for member accounts.");
+    if (user?.role !== "USER" && user?.role !== "COMPANY_ADMIN") return fail(403, "NOT_A_MEMBER", "Company codes are for member accounts.");
     if (match.adminUserId === userId) return fail(409, "IS_COMPANY_ADMIN", "You are this company's admin.");
     if (user.companyId && user.companyId !== match.id) return fail(409, "ALREADY_LINKED", "You are already linked to another company.");
     const linked = (await linkUsers(tx, match.id, [userId])).company;

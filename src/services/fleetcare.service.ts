@@ -90,19 +90,33 @@ export const activationLinkOf = (token: string) => `${frontendOrigin()}/company/
 
 export type CompanyRow = Prisma.CompanyGetPayload<{}>;
 
+export async function syncAdminRoles(tx: Tx, ids: (string | null | undefined)[]) {
+  for (const id of new Set(ids.filter((item): item is string => Boolean(item)))) {
+    const user = await tx.user.findUnique({ where: { id }, select: { role: true } });
+    if (!user) continue;
+    const manages = (await tx.company.count({ where: { adminUserId: id } })) > 0;
+    if (manages && user.role === "USER") await tx.user.update({ where: { id }, data: { role: "COMPANY_ADMIN" } });
+    if (!manages && user.role === "COMPANY_ADMIN") await tx.user.update({ where: { id }, data: { role: "USER" } });
+  }
+}
+
 export async function assignAdmin(tx: Tx, company: CompanyRow) {
+  const previous = company.adminUserId;
   const email = (company.adminEmail || "").trim().toLowerCase();
   if (!email) {
     await tx.company.update({ where: { id: company.id }, data: { adminUserId: null, adminActivationToken: null } });
+    await syncAdminRoles(tx, [previous]);
     return { linked: false, token: null as string | null, email: null as string | null };
   }
-  const user = await tx.user.findFirst({ where: { email: { equals: email, mode: "insensitive" }, role: "USER", status: { not: "REMOVED" } }, select: { id: true, companyId: true } });
+  const user = await tx.user.findFirst({ where: { email: { equals: email, mode: "insensitive" }, role: { in: ["USER", "COMPANY_ADMIN"] }, status: { not: "REMOVED" } }, select: { id: true, companyId: true } });
   if (user && !user.companyId) {
     await tx.company.update({ where: { id: company.id }, data: { adminUserId: user.id, adminActivationToken: null } });
+    await syncAdminRoles(tx, [previous, user.id]);
     return { linked: true, token: null, email };
   }
   const token = randomBytes(24).toString("hex");
   await tx.company.update({ where: { id: company.id }, data: { adminUserId: null, adminActivationToken: token } });
+  await syncAdminRoles(tx, [previous]);
   return { linked: false, token, email };
 }
 

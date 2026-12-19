@@ -2611,6 +2611,9 @@ model CompanyInvite {
   email          String
   name           String?
   status         String    @default("PENDING")
+  invitedAs      String    @default("USER")
+  message        String?   @db.Text
+  expiresAt      DateTime  @default(now())
   sentCount      Int       @default(1)
   lastSentAt     DateTime  @default(now())
   acceptedUserId String?

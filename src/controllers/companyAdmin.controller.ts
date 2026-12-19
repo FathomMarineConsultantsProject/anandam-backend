@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { companyStatus, newCompanyCode } from "../services/company.service";
 import { monthPeriod, periodOf, reportHistory, wellbeingReport, writeReportPdf } from "../services/companyReport.service";
-import { activeAdminCompany, adminCompany, benefitsOf, inviteLinkOf, LOW_TOKEN_LIMIT, planList, syncAdminRoles } from "../services/fleetcare.service";
+import { activeAdminCompany, adminCompany, benefitsOf, INVITE_DAYS, inviteLinkOf, LOW_TOKEN_LIMIT, planList, syncAdminRoles } from "../services/fleetcare.service";
 import { prisma, serializable } from "../services/platform.service";
 import { audit, notifyAdmins } from "../services/records";
 import { creditTokensInTransaction } from "../services/token.service";
@@ -284,27 +284,53 @@ export const requestTokens = handled(async (req, res) => {
 
 const PLAN_INCLUSIONS = ["Marketplace access", "Mood and Day check-ins", "Work & Rest records", "Fitness", "Blogs & Library", "AI wellness tools", "Company token balance for crew allocation"];
 
-const INVITE_STATUS = ["PENDING", "ACCEPTED", "REVOKED"] as const;
+const INVITE_STATUS = ["PENDING", "ACCEPTED", "EXPIRED", "CANCELLED"] as const;
+const INVITE_TYPES = ["USER", "FAMILY"] as const;
+
+type InviteRow = Prisma.CompanyInviteGetPayload<{}>;
+const inviteStatus = (row: { status: string; expiresAt: Date }) => (row.status === "PENDING" && row.expiresAt.getTime() < Date.now() ? "EXPIRED" : row.status);
+const presentInvite = (row: InviteRow) => ({
+  id: row.id, name: row.name, email: row.email, invitedAs: row.invitedAs, message: row.message, status: inviteStatus(row),
+  sentAt: row.lastSentAt, expiresAt: row.expiresAt, sentCount: row.sentCount, createdAt: row.createdAt, acceptedAt: row.acceptedAt, cancelledAt: row.revokedAt,
+});
+const expiryFrom = (from: Date) => new Date(from.getTime() + INVITE_DAYS * DAY);
 
 export const listInvites = handled(async (req, res) => {
   const company = await mineActive(req);
   const { page, limit, skip, take } = paging(req.query);
   const q = searchTerm(req.query);
   const status = optionalOf(req.query.status, INVITE_STATUS);
-  const where: Prisma.CompanyInviteWhereInput = { companyId: company.id, ...(status ? { status } : {}), ...(q ? { OR: [{ email: q }, { name: q }] } : {}) };
-  const [rows, total, groups] = await Promise.all([
-    prisma.companyInvite.findMany({ where, skip, take, orderBy: { createdAt: "desc" } }),
+  const type = optionalOf(req.query.type, INVITE_TYPES);
+  const now = new Date();
+  const and: Prisma.CompanyInviteWhereInput[] = [{ companyId: company.id }];
+  if (status === "PENDING") and.push({ status: "PENDING", expiresAt: { gte: now } });
+  else if (status === "EXPIRED") and.push({ status: "PENDING", expiresAt: { lt: now } });
+  else if (status) and.push({ status });
+  if (type) and.push({ invitedAs: type });
+  if (q) and.push({ OR: [{ email: q }, { name: q }] });
+  const where: Prisma.CompanyInviteWhereInput = { AND: and };
+  const base = { companyId: company.id };
+  const [rows, total, all, pending, expired, accepted, cancelled] = await Promise.all([
+    prisma.companyInvite.findMany({ where, skip, take, orderBy: { lastSentAt: "desc" } }),
     prisma.companyInvite.count({ where }),
-    prisma.companyInvite.groupBy({ by: ["status"], where: { companyId: company.id }, _count: { _all: true } }),
+    prisma.companyInvite.count({ where: base }),
+    prisma.companyInvite.count({ where: { ...base, status: "PENDING", expiresAt: { gte: now } } }),
+    prisma.companyInvite.count({ where: { ...base, status: "PENDING", expiresAt: { lt: now } } }),
+    prisma.companyInvite.count({ where: { ...base, status: "ACCEPTED" } }),
+    prisma.companyInvite.count({ where: { ...base, status: "CANCELLED" } }),
   ]);
-  const count = (key: string) => groups.find((item) => item.status === key)?._count._all || 0;
-  res.json({ ...pageOf(rows, total, page, limit), stats: { total: count("PENDING") + count("ACCEPTED") + count("REVOKED"), pending: count("PENDING"), accepted: count("ACCEPTED"), revoked: count("REVOKED") } });
+  res.json({ ...pageOf(rows.map(presentInvite), total, page, limit), stats: { total: all, pending, accepted, expired, cancelled } });
 });
 
-async function deliver(company: { name: string; code: string }, inviter: string, invite: { email: string; name: string | null }) {
+export const getInvite = handled(async (req, res) => {
+  const company = await mineActive(req);
+  res.json({ record: presentInvite(await ownInvite(req, company.id)) });
+});
+
+async function deliver(company: { name: string; code: string }, inviter: string, invite: { email: string; name: string | null; message: string | null }) {
   if (!mailAvailable()) return false;
   try {
-    await sendCompanyInviteEmail(invite.email, { name: invite.name || invite.email.split("@")[0], company: company.name, inviter, link: inviteLinkOf(company.code) });
+    await sendCompanyInviteEmail(invite.email, { name: invite.name || invite.email.split("@")[0], company: company.name, inviter, link: inviteLinkOf(company.code), message: invite.message });
     return true;
   } catch (error) {
     console.error("Company invite email failed:", error);
@@ -315,11 +341,13 @@ async function deliver(company: { name: string; code: string }, inviter: string,
 export const sendInvites = handled(async (req, res) => {
   const company = await mineActive(req);
   const body = req.body || {};
-  const raw: { email: unknown; name?: unknown }[] = Array.isArray(body.invites) ? body.invites : Array.isArray(body.emails) ? body.emails.map((email: unknown) => ({ email })) : [];
+  const raw: { email: unknown; name?: unknown; invitedAs?: unknown; message?: unknown }[] = Array.isArray(body.invites) ? body.invites : Array.isArray(body.emails) ? body.emails.map((email: unknown) => ({ email })) : [];
   if (!raw.length || raw.length > MAX_INVITES) fail(422, "INVALID_LIST", `Invite 1 to ${MAX_INVITES} people at a time.`);
   const admin = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
   const inviter = admin?.fullName || company.adminName || "Your company admin";
-  const results: { email: string; status: string; emailSent?: boolean }[] = [];
+  const sharedType = body.invitedAs;
+  const sharedMessage = text(body.message, 500) || null;
+  const results: { email: string; status: string; emailSent?: boolean; id?: string }[] = [];
   const seen = new Set<string>();
   for (const item of raw) {
     const email = text(item?.email, 254).toLowerCase();
@@ -327,14 +355,19 @@ export const sendInvites = handled(async (req, res) => {
     if (seen.has(email)) continue;
     seen.add(email);
     const name = text(item?.name, 120) || null;
+    const asRaw = String(item?.invitedAs ?? sharedType ?? "USER").toUpperCase().replace("FAMILY_MEMBER", "FAMILY");
+    if (!(INVITE_TYPES as readonly string[]).includes(asRaw)) { results.push({ email, status: "INVALID_TYPE" }); continue; }
+    const message = text(item?.message, 500) || sharedMessage;
     const member = await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" }, companyId: company.id }, select: { id: true } });
     if (member) { results.push({ email, status: "ALREADY_MEMBER" }); continue; }
     const existing = await prisma.companyInvite.findUnique({ where: { companyId_email: { companyId: company.id, email } } });
-    if (existing?.status === "PENDING" && Date.now() - existing.lastSentAt.getTime() < RESEND_GAP_MS) { results.push({ email, status: "RECENTLY_SENT" }); continue; }
+    if (existing && inviteStatus(existing) === "PENDING" && Date.now() - existing.lastSentAt.getTime() < RESEND_GAP_MS) { results.push({ email, status: "RECENTLY_SENT" }); continue; }
+    const now = new Date();
+    const data = { invitedAs: asRaw, message, expiresAt: expiryFrom(now), status: "PENDING", revokedAt: null, lastSentAt: now };
     const saved = existing
-      ? await prisma.companyInvite.update({ where: { id: existing.id }, data: { status: "PENDING", revokedAt: null, name: name ?? existing.name, lastSentAt: new Date(), sentCount: { increment: 1 } } })
-      : await prisma.companyInvite.create({ data: { companyId: company.id, invitedById: req.user!.userId, email, name } });
-    results.push({ email, status: "SENT", emailSent: await deliver(company, inviter, saved) });
+      ? await prisma.companyInvite.update({ where: { id: existing.id }, data: { ...data, name: name ?? existing.name, sentCount: { increment: 1 } } })
+      : await prisma.companyInvite.create({ data: { ...data, companyId: company.id, invitedById: req.user!.userId, email, name } });
+    results.push({ email, status: "SENT", id: saved.id, emailSent: await deliver(company, inviter, saved) });
   }
   res.status(201).json({ results });
 });
@@ -346,19 +379,20 @@ async function ownInvite(req: any, companyId: string) {
 export const resendInvite = handled(async (req, res) => {
   const company = await mineActive(req);
   const invite = await ownInvite(req, company.id);
-  if (invite.status !== "PENDING") fail(409, "NOT_PENDING", "Only pending invitations can be resent.");
+  const shown = inviteStatus(invite);
+  if (shown !== "PENDING" && shown !== "EXPIRED") fail(409, "NOT_PENDING", "Only pending or expired invitations can be resent.");
   if (invite.sentCount >= MAX_SENDS) fail(429, "TOO_MANY_REQUESTS", "This invitation has been sent too many times.");
   if (Date.now() - invite.lastSentAt.getTime() < RESEND_GAP_MS) fail(429, "TOO_MANY_REQUESTS", "Please wait a minute before resending.");
   const admin = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
-  const record = await prisma.companyInvite.update({ where: { id: invite.id }, data: { lastSentAt: new Date(), sentCount: { increment: 1 } } });
-  res.json({ record, emailSent: await deliver(company, admin?.fullName || "Your company admin", record) });
+  const record = await prisma.companyInvite.update({ where: { id: invite.id }, data: { lastSentAt: new Date(), expiresAt: expiryFrom(new Date()), sentCount: { increment: 1 } } });
+  res.json({ record: presentInvite(record), emailSent: await deliver(company, admin?.fullName || "Your company admin", record) });
 });
 
-export const revokeInvite = handled(async (req, res) => {
+export const cancelInvite = handled(async (req, res) => {
   const company = await mineActive(req);
   const invite = await ownInvite(req, company.id);
-  if (invite.status !== "PENDING") fail(409, "NOT_PENDING", "Only pending invitations can be revoked.");
-  res.json({ record: await prisma.companyInvite.update({ where: { id: invite.id }, data: { status: "REVOKED", revokedAt: new Date() } }) });
+  if (inviteStatus(invite) !== "PENDING") fail(409, "NOT_PENDING", "Only pending invitations can be cancelled.");
+  res.json({ record: presentInvite(await prisma.companyInvite.update({ where: { id: invite.id }, data: { status: "CANCELLED", revokedAt: new Date() } })) });
 });
 
 export const getPlan = handled(async (req, res) => {

@@ -4,7 +4,8 @@ import { fail, DAY } from "../controllers/superadmin/shared";
 import { companyStatus, newCompanyCode, PLANS } from "./company.service";
 import { prisma, type Tx } from "./platform.service";
 
-export const CONTRACT_MONTHS = [4, 6, 9, 12] as const;
+export const CONTRACT_MONTHS = [4, 6, 9, 11] as const;
+export const INVITE_DAYS = 14;
 export const SEAFARERS_PER_BERTH = 1.8;
 export const FAMILY_PER_SEAFARER = 2.4;
 export const TOKENS_PER_BERTH = 30;

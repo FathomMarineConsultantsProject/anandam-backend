@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Company Admin</title>
+<style>
+:root { --text:#1f2328; --muted:#59636e; --line:#d1d9e0; --soft:#f6f8fa; --link:#0969da; }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body { margin:0; color:var(--text); background:#fff; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+.page { display:grid; grid-template-columns:230px minmax(0,1fr); }
+nav { position:sticky; top:0; height:100vh; overflow:auto; padding:24px 16px; border-right:1px solid var(--line); background:var(--soft); font-size:13.5px; }
+nav a { display:block; padding:4px 0; color:var(--text); text-decoration:none; }
+nav a.l3 { padding-left:14px; color:var(--muted); }
+nav a:hover { color:var(--link); }
+main { max-width:980px; padding:32px 40px 96px; }
+h1 { font-size:26px; margin:0 0 8px; }
+h2 { font-size:19px; margin:44px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+h3 { font-size:15.5px; margin:28px 0 10px; }
+a { color:var(--link); }
+ul { padding-left:20px; }
+li { margin:3px 0; }
+code { font:12.5px/1.6 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace; background:var(--soft); border:1px solid var(--line); border-radius:4px; padding:1px 4px; }
+code.call { background:none; border:0; padding:0; font-size:13px; }
+code.call b { display:inline-block; min-width:46px; }
+.get { color:#0969da; } .post { color:#1a7f37; } .patch, .put { color:#9a6700; } .delete { color:#cf222e; }
+table { width:100%; border-collapse:collapse; margin:8px 0 14px; table-layout:fixed; font-size:14px; }
+th, td { border:1px solid var(--line); padding:7px 10px; text-align:left; vertical-align:top; overflow-wrap:break-word; }
+th { background:var(--soft); font-weight:600; }
+.c3 th:nth-child(1) { width:27%; } .c3 th:nth-child(2) { width:35%; }
+@media (max-width:820px) { .page { display:block; } nav { position:static; height:auto; border-right:0; border-bottom:1px solid var(--line); } main { padding:20px 16px 64px; } table { table-layout:auto; } }
+@media print { nav { display:none; } .page { display:block; } main { padding:0; max-width:none; } h2 { break-after:avoid; } tr { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<div class="page">
+<nav>
+<a class="l2" href="#company-admin">Company admin</a>
+<a class="l2" href="#decisions-i-made">Decisions I made</a>
+<a class="l2" href="#what-i-havent-decided-or-built">What I haven&#x27;t decided or built</a>
+<a class="l2" href="#screens-and-calls">Screens and calls</a>
+<a class="l3" href="#overview">Overview</a>
+<a class="l3" href="#users">Users</a>
+<a class="l3" href="#reports">Reports</a>
+<a class="l3" href="#token-management">Token Management</a>
+<a class="l3" href="#invite">Invite</a>
+<a class="l3" href="#company-plan">Company Plan</a>
+<a class="l3" href="#first-sign-in">First sign-in</a>
+<a class="l2" href="#keeping-companies-apart">Keeping companies apart</a>
+</nav>
+<main>
+<h1>Company Admin</h1>
+<p>The company admin is the admin page for one Fleet Care company. This page covers who they are, the decisions I made about them, and the calls behind each screen. The full request and response details are in the <a href="fleetcare-api.html">Fleet Care API guide</a>.</p>
+<h2 id="company-admin">Company admin</h2>
+<p>I decided to go with the name "company admin" for the sub-admin. It reads differently to the people inside a company than a super admin would, so there are two admins: the company admin for one company, and the super admin above all of them.</p>
+<ul><li>A company admin manages their own company's people and nothing else. They can't see any other user on Anandüm, and they can't see another company.</li><li>It is a role of its own, <code>COMPANY_ADMIN</code>.</li><li>They are still a normal member, so they keep Home, Day, Mood, Work/rest, Fitness, Marketplace and Emergency, with an Admin tab added. The frontend shows that tab when <code>role</code> is <code>COMPANY_ADMIN</code>.</li><li>The role is set when the company is approved and the admin's account is linked, or when they activate with the emailed token. It goes back to a normal member if I change or clear the admin email, or delete the company.</li><li>Only super admin can look at any company, by adding <code>?companyId=</code> to the company admin calls.</li></ul>
+<h2 id="decisions-i-made">Decisions I made</h2>
+<p><strong>Plans and proposals</strong></p>
+<ul><li>The three plan prices start at the public page values: Essential $9, Plus $16 and Complete $26, per berth per month, in USD. Super admin can edit all three.</li><li>I use the public page's dollar prices, not the rupee amounts on some Figma screens. The sample numbers in the design don't have to match.</li><li>Proposal statuses are Pending, In discussion, Accepted and Rejected. The cards show New requests (pending), In discussion and Closed (accepted plus rejected).</li><li>In discussion starts after they send their message and I go back and forth with them.</li><li>Accepting a proposal is the approval. It creates the company, marks it paid, makes the invite link, gives the tokens and emails the admin.</li><li>Payments stay off the app for now. Super admin accepts the proposal after the money has been paid outside.</li><li>Contract lengths are 4, 6, 9 and 11 months.</li></ul>
+<p><strong>Joining a company</strong></p>
+<ul><li>Each company gets one reusable invite link. It never expires. It replaces typing a company code.</li><li>Making a new link stops the old one.</li><li>I keep both ways in: the reusable link and invitations by email, with resend and cancel.</li><li>Existing users join straight from the link. New people create their account first.</li><li>Members can leave a company. The admin can remove a member.</li><li>The admin can also suspend and reactivate a member. Suspending blocks that person's whole Anandüm sign-in, not just the company.</li></ul>
+<p><strong>Invitations</strong></p>
+<ul><li>The list shows who it was invited as (User or Family member), when it was sent, when it expires and the status.</li><li>An invitation expires 14 days after it was sent. After that it shows Expired and I can resend it.</li><li>An invitation can carry a personal message.</li><li>Statuses are Pending, Accepted, Expired and Cancelled.</li><li>I'm not tracking whether an invitation email was opened.</li></ul>
+<p><strong>Tokens and reports</strong></p>
+<ul><li>The admin allocates tokens from the company balance to members. The pick list only has people in their own company, tagged Seafarer, Family member or Individual.</li><li>If the balance runs out, the admin asks Anandüm for more. Super admin fulfils or declines the request.</li><li>Reports download as PDF.</li><li>Any wellbeing figure from fewer than 10 people is hidden.</li></ul>
+<h2 id="what-i-havent-decided-or-built">What I haven't decided or built</h2>
+<ul><li>Automatic renewal. For now super admin renews a company by changing its start date.</li><li>A member phone number. The app doesn't store one, so the member drawer returns none.</li><li>The family members covered figure on the plan builder. I haven't given a rule for it, so the quote uses a placeholder of 2.4 family members per seafarer covered until I do.</li><li>Work-rest compliance is a simple daily check (at least 10 hours rest, at most 14 hours work), not the full weekly rule. Concerns are matched from words in check-in text.</li></ul>
+<h2 id="screens-and-calls">Screens and calls</h2>
+<p>All paths start with <code>/company/admin</code> and use the admin's own sign-in.</p>
+<h3 id="overview">Overview</h3>
+<table class="c2"><thead><tr><th>On screen</th><th>Call</th></tr></thead><tbody>
+<tr><td>Whole tab, with <code>range</code> for the date range</td><td><code class="call"><b class="get">GET</b> /overview</code></td></tr></tbody></table>
+<h3 id="users">Users</h3>
+<table class="c2"><thead><tr><th>On screen</th><th>Call</th></tr></thead><tbody>
+<tr><td>Cards, table, search, member type filter</td><td><code class="call"><b class="get">GET</b> /users</code></td></tr>
+<tr><td>Member drawer</td><td><code class="call"><b class="get">GET</b> /users/:id</code></td></tr>
+<tr><td>Suspend a member</td><td><code class="call"><b class="post">POST</b> /users/:id/suspend</code></td></tr>
+<tr><td>Reactivate a member</td><td><code class="call"><b class="post">POST</b> /users/:id/reactivate</code></td></tr>
+<tr><td>Remove a member</td><td><code class="call"><b class="delete">DELETE</b> /users/:id</code></td></tr></tbody></table>
+<h3 id="reports">Reports</h3>
+<table class="c2"><thead><tr><th>On screen</th><th>Call</th></tr></thead><tbody>
+<tr><td>Insights and performance summary</td><td><code class="call"><b class="get">GET</b> /reports</code></td></tr>
+<tr><td>Download report (PDF)</td><td><code class="call"><b class="get">GET</b> /reports/download</code></td></tr>
+<tr><td>Report history</td><td><code class="call"><b class="get">GET</b> /reports/history</code></td></tr>
+<tr><td>View or download a past month</td><td><code class="call"><b class="get">GET</b> /reports/:period</code>, <code class="call"><b class="get">GET</b> /<wbr>reports/<wbr>:period/<wbr>download</code></td></tr></tbody></table>
+<h3 id="token-management">Token Management</h3>
+<table class="c2"><thead><tr><th>On screen</th><th>Call</th></tr></thead><tbody>
+<tr><td>Three cards</td><td><code class="call"><b class="get">GET</b> /tokens</code></td></tr>
+<tr><td>Allocation history and export</td><td><code class="call"><b class="get">GET</b> /tokens/allocations</code>, <code class="call"><b class="get">GET</b> /<wbr>tokens/<wbr>allocations/<wbr>export</code></td></tr>
+<tr><td>Allocation details</td><td><code class="call"><b class="get">GET</b> /<wbr>tokens/<wbr>allocations/<wbr>:id</code></td></tr>
+<tr><td>Allocate tokens</td><td><code class="call"><b class="post">POST</b> /tokens/allocate</code></td></tr>
+<tr><td>Request additional tokens</td><td><code class="call"><b class="post">POST</b> /tokens/requests</code>, <code class="call"><b class="get">GET</b> /tokens/requests</code></td></tr></tbody></table>
+<h3 id="invite">Invite</h3>
+<table class="c2"><thead><tr><th>On screen</th><th>Call</th></tr></thead><tbody>
+<tr><td>Cards and table</td><td><code class="call"><b class="get">GET</b> /invites</code></td></tr>
+<tr><td>Invitation drawer</td><td><code class="call"><b class="get">GET</b> /invites/:id</code></td></tr>
+<tr><td>Send invitations</td><td><code class="call"><b class="post">POST</b> /invites</code></td></tr>
+<tr><td>Resend</td><td><code class="call"><b class="post">POST</b> /invites/:id/resend</code></td></tr>
+<tr><td>Cancel</td><td><code class="call"><b class="post">POST</b> /invites/:id/cancel</code></td></tr>
+<tr><td>Copy or renew the invite link</td><td><code class="call"><b class="get">GET</b> /invite-link</code>, <code class="call"><b class="post">POST</b> /<wbr>invite-link/<wbr>regenerate</code></td></tr></tbody></table>
+<h3 id="company-plan">Company Plan</h3>
+<table class="c2"><thead><tr><th>On screen</th><th>Call</th></tr></thead><tbody>
+<tr><td>Company details, plan, coverage and benefits</td><td><code class="call"><b class="get">GET</b> /plan</code></td></tr>
+<tr><td>Save profile</td><td><code class="call"><b class="patch">PATCH</b> /profile</code></td></tr></tbody></table>
+<h3 id="first-sign-in">First sign-in</h3>
+<table class="c2"><thead><tr><th>Step</th><th>Call</th></tr></thead><tbody>
+<tr><td>Admin opens the link in the approval email after signing up</td><td><code class="call"><b class="post">POST</b> /activate</code> with <code>token</code></td></tr></tbody></table>
+<h2 id="keeping-companies-apart">Keeping companies apart</h2>
+<ul><li>Every company admin call works out the company from the signed-in account. Nothing in the request can change which company it is.</li><li>The member list, member drawer, token pick list, allocation history, suspend and remove only ever touch people in that company.</li><li>Inviting an email only says "already a member" for people in the same company. It never reveals whether that email exists anywhere else on Anandüm.</li><li>Another company's admin gets "not found" for my allocations, invitations and members, and a normal member gets "forbidden" on every admin screen.</li></ul>
+</main>
+</div>
+</body>
+</html>

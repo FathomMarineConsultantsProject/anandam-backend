@@ -2816,3 +2816,45 @@ model LiveSnapshot {
 
   @@index([createdAt])
 }
+
+model Gift {
+  id             String    @id @default(uuid())
+  senderId       String
+  recipientId    String
+  recipientType  String
+  tokens         Decimal   @db.Decimal(14, 6)
+  design         String
+  message        String?   @db.Text
+  status         String    @default("SCHEDULED")
+  deliverAt      DateTime
+  deliveredAt    DateTime?
+  openedAt       DateTime?
+  claimedAt      DateTime?
+  cancelledAt    DateTime?
+  returnedAt     DateTime?
+  expiresAt      DateTime?
+  idempotencyKey String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([senderId, idempotencyKey])
+  @@index([senderId, createdAt])
+  @@index([recipientId, createdAt])
+  @@index([status, deliverAt])
+  @@index([status, expiresAt])
+}
+
+model GiftTokenRequest {
+  id           String    @id @default(uuid())
+  userId       String
+  tokens       Decimal   @db.Decimal(14, 6)
+  note         String?   @db.Text
+  status       String    @default("PENDING")
+  resolvedById String?
+  resolvedAt   DateTime?
+  issuedTokens Decimal?  @db.Decimal(14, 6)
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+}

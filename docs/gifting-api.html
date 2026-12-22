@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gifting API</title>
+<style>
+:root { --text:#1f2328; --muted:#59636e; --line:#d1d9e0; --soft:#f6f8fa; --link:#0969da; }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body { margin:0; color:var(--text); background:#fff; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+.page { display:grid; grid-template-columns:230px minmax(0,1fr); }
+nav { position:sticky; top:0; height:100vh; overflow:auto; padding:24px 16px; border-right:1px solid var(--line); background:var(--soft); font-size:13.5px; }
+nav a { display:block; padding:4px 0; color:var(--text); text-decoration:none; }
+nav a.l3 { padding-left:14px; color:var(--muted); }
+nav a:hover { color:var(--link); }
+main { max-width:980px; padding:32px 40px 96px; }
+h1 { font-size:26px; margin:0 0 8px; }
+h2 { font-size:19px; margin:44px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+h3 { font-size:15.5px; margin:28px 0 10px; }
+a { color:var(--link); }
+ul { padding-left:20px; }
+li { margin:3px 0; }
+code { font:12.5px/1.6 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace; background:var(--soft); border:1px solid var(--line); border-radius:4px; padding:1px 4px; }
+code.call { background:none; border:0; padding:0; font-size:13px; }
+code.call b { display:inline-block; min-width:46px; }
+.get { color:#0969da; } .post { color:#1a7f37; } .patch, .put { color:#9a6700; } .delete { color:#cf222e; }
+table { width:100%; border-collapse:collapse; margin:8px 0 14px; table-layout:fixed; font-size:14px; }
+th, td { border:1px solid var(--line); padding:7px 10px; text-align:left; vertical-align:top; overflow-wrap:break-word; }
+th { background:var(--soft); font-weight:600; }
+.c3 th:nth-child(1) { width:27%; } .c3 th:nth-child(2) { width:35%; }
+@media (max-width:820px) { .page { display:block; } nav { position:static; height:auto; border-right:0; border-bottom:1px solid var(--line); } main { padding:20px 16px 64px; } table { table-layout:auto; } }
+@media print { nav { display:none; } .page { display:block; } main { padding:0; max-width:none; } h2 { break-after:avoid; } tr { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<div class="page">
+<nav>
+<a class="l2" href="#the-flow-step-by-step">The flow, step by step</a>
+<a class="l2" href="#options">Options</a>
+<a class="l2" href="#recipients">Recipients</a>
+<a class="l2" href="#send-a-gift">Send a gift</a>
+<a class="l2" href="#the-gift-object">The gift object</a>
+<a class="l2" href="#lists-and-detail">Lists and detail</a>
+<a class="l2" href="#open-and-claim">Open and claim</a>
+<a class="l2" href="#cancel">Cancel</a>
+<a class="l2" href="#more-tokens">More tokens</a>
+<a class="l2" href="#delivery-and-expiry">Delivery and expiry</a>
+<a class="l2" href="#wallet-history">Wallet history</a>
+<a class="l2" href="#rules-worth-knowing">Rules worth knowing</a>
+<a class="l2" href="#defaults-i-chose">Defaults I chose</a>
+<a class="l2" href="#what-changed-in-the-project">What changed in the project</a>
+<a class="l2" href="#not-covered">Not covered</a>
+</nav>
+<main>
+<h1>Gifting API</h1>
+<p>Members send tokens to a family member or a crewmate. The sender picks an amount, a card design and an optional message, then sends now or on a date. The recipient opens the gift and claims the tokens into their wallet. It follows the "gifting flow" in Figma. Recipients get tokens, not a booking: a hotel or event idea goes in the message.</p>
+<p>All calls need a signed-in member. Paths start with <code>/api/gifts</code>. Errors look like <code>{ code, message }</code>.</p>
+<h2 id="the-flow-step-by-step">The flow, step by step</h2>
+<table class="c2"><thead><tr><th>Figma step</th><th>Call</th></tr></thead><tbody>
+<tr><td>Tokens drawer, Gifts tab</td><td><code class="call"><b class="get">GET</b> /gifts/received</code> and <code class="call"><b class="get">GET</b> /gifts/sent</code></td></tr>
+<tr><td>Click Gift tokens</td><td><code class="call"><b class="get">GET</b> /gifts/options</code></td></tr>
+<tr><td>Select recipient: Family member or Crewmate</td><td><code class="call"><b class="get">GET</b> /<wbr>gifts/<wbr>recipients?<wbr>type=FAMILY</code> or <code>CREWMATE</code></td></tr>
+<tr><td>Enter token amount, sufficient tokens?</td><td><code class="call"><b class="get">GET</b> /gifts/options</code> gives the balance. <code class="call"><b class="post">POST</b> /gifts</code> answers <code>INSUFFICIENT_TOKENS</code> when short</td></tr>
+<tr><td>Contact Anandüm for more tokens</td><td><code class="call"><b class="post">POST</b> /gifts/token-requests</code></td></tr>
+<tr><td>Additional tokens issued</td><td>Super admin resolves the request, the member gets a notification</td></tr>
+<tr><td>Gift card design and message</td><td>sent with <code class="call"><b class="post">POST</b> /gifts</code></td></tr>
+<tr><td>Send now or schedule</td><td><code>delivery</code> and <code>deliverAt</code> in <code class="call"><b class="post">POST</b> /gifts</code></td></tr>
+<tr><td>Review, then Confirm</td><td><code class="call"><b class="post">POST</b> /gifts</code> (tokens are taken here)</td></tr>
+<tr><td>Gift scheduled</td><td>the response, and <code class="call"><b class="get">GET</b> /<wbr>gifts/<wbr>sent?<wbr>status=SCHEDULED</code></td></tr>
+<tr><td>Notify recipient</td><td>automatic notification now, or on the date</td></tr>
+<tr><td>Recipient opens, claims</td><td><code class="call"><b class="post">POST</b> /gifts/:id/open</code>, <code class="call"><b class="post">POST</b> /gifts/:id/claim</code></td></tr></tbody></table>
+<h2 id="options">Options</h2>
+<p><code class="call"><b class="get">GET</b> /gifts/options</code></p>
+<p>Returns the member's <code>balance</code>, the card <code>designs</code> (<code>id</code>, <code>name</code>), <code>recipientTypes</code> (<code>FAMILY</code> and <code>CREWMATE</code>, each with <code>available</code> and <code>count</code>), <code>limits</code> and <code>pendingTokenRequest</code> (null or the open request).</p>
+<p>Limits: <code>minTokens</code> 1, <code>maxTokens</code> 1000, <code>maxDecimals</code> 2, <code>messageMax</code> 300, <code>maxScheduleDays</code> 90, <code>expiryDays</code> 30, <code>perHour</code> 20, <code>maxTokenRequest</code> 10000. Set <code>GIFT_MAX_TOKENS</code>, <code>GIFT_EXPIRY_DAYS</code>, <code>GIFT_MAX_SCHEDULE_DAYS</code> and <code>GIFT_PER_HOUR</code> in the environment to change them.</p>
+<p>Designs: <code>ocean</code>, <code>sunrise</code>, <code>lighthouse</code>, <code>compass</code>, <code>anchor</code>, <code>celebration</code>. These are placeholder ids until the card designs are final.</p>
+<h2 id="recipients">Recipients</h2>
+<p><code class="call"><b class="get">GET</b> /<wbr>gifts/<wbr>recipients?<wbr>type=FAMILY|<wbr>CREWMATE&amp;<wbr>q=name&amp;<wbr>limit=30</code></p>
+<ul><li><strong>FAMILY:</strong> the other people in the sender's family, with <code>relation</code>.</li><li><strong>CREWMATE:</strong> other active members of the sender's own company, with <code>rank</code>. Nobody outside the company is ever listed.</li><li>With no family or no company the list is empty and <code>reason</code> says why.</li></ul>
+<h2 id="send-a-gift">Send a gift</h2>
+<p><code class="call"><b class="post">POST</b> /gifts</code></p>
+<p>```json</p>
+<p>{</p>
+<p>  "recipientType": "FAMILY",</p>
+<p>  "recipientId": "user-id",</p>
+<p>  "tokens": 200,</p>
+<p>  "design": "ocean",</p>
+<p>  "message": "Thinking of you at home",</p>
+<p>  "delivery": "NOW",</p>
+<p>  "deliverAt": "2027-01-05",</p>
+<p>  "idempotencyKey": "any unique string for this attempt"</p>
+<p>}</p>
+<p>```</p>
+<ul><li><code>delivery</code> is <code>NOW</code> or <code>SCHEDULED</code>. <code>deliverAt</code> is only needed for <code>SCHEDULED</code> and may be a date (<code>2027-01-05</code>, taken as the start of that day in UTC) or a full date and time. It must be in the future and within 90 days.</li><li><code>tokens</code> is 1 to 1000 with at most 2 decimals.</li><li>Send the same <code>idempotencyKey</code> (or an <code>Idempotency-Key</code> header) on a retry. The same gift comes back with <code>duplicate: true</code> and nobody is charged twice.</li><li>The tokens leave the sender's wallet on confirm, including for scheduled gifts. Everything happens in one transaction.</li></ul>
+<p>Reply <code>201</code>: <code>{ duplicate,<wbr> gift,<wbr> balance }</code> where <code>balance</code> is the sender's new balance.</p>
+<p>Refusals:</p>
+<table class="c2"><thead><tr><th>Code</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>INSUFFICIENT_TOKENS</code> (409)</td><td>Includes <code>balance</code>, <code>required</code>, <code>shortBy</code>, <code>canRequestMore</code>. Show the "contact Anandüm" step</td></tr>
+<tr><td><code>RECIPIENT_NOT_ALLOWED</code> (422)</td><td>Yourself, not in your family or company, or an account that can't receive gifts</td></tr>
+<tr><td><code>INVALID_TOKEN_AMOUNT</code>, <code>INVALID_<wbr>TOKEN_<wbr>PRECISION</code>, <code>TOKEN_AMOUNT_TOO_LOW</code>, <code>TOKEN_AMOUNT_TOO_HIGH</code> (422)</td><td>Bad amount</td></tr>
+<tr><td><code>INVALID_VALUE</code> (422)</td><td>Unknown design or recipient type</td></tr>
+<tr><td><code>MISSING_DATE</code>, <code>INVALID_DATE</code>, <code>DATE_IN_PAST</code>, <code>DATE_TOO_FAR</code> (422)</td><td>Bad delivery date</td></tr>
+<tr><td><code>TOO_MANY_GIFTS</code> (429)</td><td>More than 20 gifts in an hour</td></tr></tbody></table>
+<h2 id="the-gift-object">The gift object</h2>
+<p>```json</p>
+<p>{</p>
+<p>  "id": "...",</p>
+<p>  "direction": "SENT",</p>
+<p>  "status": "SENT",</p>
+<p>  "tokens": 200,</p>
+<p>  "recipientType": "FAMILY",</p>
+<p>  "design": { "id": "ocean", "name": "Open ocean" },</p>
+<p>  "message": "Thinking of you at home",</p>
+<p>  "sender": { "id": "...", "name": "Arun Kumar", "avatarMode": "INITIALS", "avatarId": null },</p>
+<p>  "recipient": { "id": "...", "name": "Asha Kumar", "avatarMode": "INITIALS", "avatarId": null },</p>
+<p>  "scheduled": false,</p>
+<p>  "deliverAt": "...", "deliveredAt": "...", "opened": true, "openedAt": "...",</p>
+<p>  "claimedAt": null, "cancelledAt": null, "returnedAt": null, "expiresAt": "...",</p>
+<p>  "canCancel": false, "canClaim": false, "createdAt": "..."</p>
+<p>}</p>
+<p>```</p>
+<p>Statuses:</p>
+<table class="c2"><thead><tr><th>Status</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>SCHEDULED</code></td><td>Paid for, waiting for the delivery date. Only the sender sees it</td></tr>
+<tr><td><code>SENT</code></td><td>Delivered, waiting for the recipient to claim</td></tr>
+<tr><td><code>CLAIMED</code></td><td>Tokens are in the recipient's wallet</td></tr>
+<tr><td><code>CANCELLED</code></td><td>Sender cancelled a scheduled gift, tokens refunded</td></tr>
+<tr><td><code>EXPIRED</code></td><td>Not claimed within 30 days of delivery, tokens refunded to the sender</td></tr>
+<tr><td><code>RETURNED</code></td><td>The recipient could no longer receive it on the delivery date (left the family or company, or suspended), tokens refunded</td></tr></tbody></table>
+<p>The recipient only ever sees <code>SENT</code>, <code>CLAIMED</code> and <code>EXPIRED</code>.</p>
+<h2 id="lists-and-detail">Lists and detail</h2>
+<ul><li><code class="call"><b class="get">GET</b> /<wbr>gifts/<wbr>sent?<wbr>status=&amp;<wbr>page=&amp;<wbr>limit=</code> returns <code>{ rows,<wbr> pagination,<wbr> stats: { scheduled,<wbr> awaitingClaim } }</code>.</li><li><code class="call"><b class="get">GET</b> /<wbr>gifts/<wbr>received?<wbr>status=SENT|<wbr>CLAIMED|<wbr>EXPIRED</code> returns <code>{ rows,<wbr> pagination,<wbr> stats: { unclaimed } }</code>. Use <code>unclaimed</code> for the badge on the Gifts tab.</li><li><code class="call"><b class="get">GET</b> /gifts/:id</code> returns <code>{ gift }</code> for the sender or recipient. Anyone else gets 404, and so does the recipient for a gift that is still scheduled.</li></ul>
+<h2 id="open-and-claim">Open and claim</h2>
+<ul><li><code class="call"><b class="post">POST</b> /gifts/:id/open</code> marks the gift opened (recipient only, safe to repeat). Returns the gift with its message.</li><li><code class="call"><b class="post">POST</b> /gifts/:id/claim</code> adds the tokens to the recipient's wallet. Returns <code>{ gift, balance }</code>. The sender gets a notification. Claiming twice, or two taps at once, credits once and answers <code>ALREADY_CLAIMED</code> (409). A gift past its expiry answers <code>GIFT_EXPIRED</code> (410) and goes back to the sender.</li></ul>
+<h2 id="cancel">Cancel</h2>
+<p><code class="call"><b class="post">POST</b> /gifts/:id/cancel</code> is for the sender and only while the gift is <code>SCHEDULED</code>. The tokens go straight back. After delivery it answers <code>CANNOT_CANCEL</code> (409).</p>
+<h2 id="more-tokens">More tokens</h2>
+<p>When the sender is short, show the "contact Anandüm" step. It uses these calls:</p>
+<ul><li><code class="call"><b class="post">POST</b> /gifts/token-requests</code> with <code>{ tokens, note }</code>. One open request at a time (<code>REQUEST_PENDING</code>). Super admins get a notification.</li><li><code class="call"><b class="get">GET</b> /gifts/token-requests</code> lists the member's own requests: <code>PENDING</code>, <code>ISSUED</code> (with <code>issuedTokens</code>), <code>DECLINED</code>.</li></ul>
+<p>Super admin:</p>
+<ul><li><code class="call"><b class="get">GET</b> /<wbr>platform/<wbr>admin/<wbr>gift-token-requests?<wbr>status=PENDING|<wbr>ISSUED|<wbr>DECLINED</code> with the member's name, email and current balance.</li><li><code class="call"><b class="post">POST</b> /<wbr>platform/<wbr>admin/<wbr>gift-token-requests/<wbr>:id/<wbr>resolve</code> with <code>{ action: &quot;ISSUE&quot; |<wbr> &quot;DECLINE&quot;,<wbr> tokens?<wbr>,<wbr> reason?<wbr> }</code>. <code>ISSUE</code> adds the tokens (default: what was asked) and notifies the member. Both outcomes are in the audit log.</li></ul>
+<h2 id="delivery-and-expiry">Delivery and expiry</h2>
+<p>Scheduled gifts are delivered and old unclaimed gifts are expired by the existing <code>/api/cron/sweep</code>. The same work also runs whenever a member opens the gift lists or the options call, so nothing waits on the cron to be seen.</p>
+<h2 id="wallet-history">Wallet history</h2>
+<p>Every movement shows in the token history with a <code>featureKey</code> and the gift id as <code>referenceId</code>: <code>GIFT_SENT</code>, <code>GIFT_RECEIVED</code>, <code>GIFT_REFUND</code> and <code>GIFT_TOP_UP</code>.</p>
+<h2 id="rules-worth-knowing">Rules worth knowing</h2>
+<ul><li>Recipient rules are checked when the gift is sent and again on the delivery date. Once a gift is delivered, the recipient can still claim it, even after leaving the family or company.</li><li>A suspended account cannot claim.</li><li>Notifications reuse the existing payment type, with <code>entityType: &quot;GIFT&quot;</code> and the gift id in <code>entityId</code>.</li><li>The existing family token send (<code class="call"><b class="post">POST</b> /family/tokens/send</code>) is untouched.</li></ul>
+<h2 id="defaults-i-chose">Defaults I chose</h2>
+<p>The Figma flow and the meeting summary left these open, so I picked a default for each. All of them can change.</p>
+<ul><li><strong>Eligible tokens:</strong> I decided the whole wallet balance counts. Figma asks "sufficient eligible tokens?" but does not say what makes a token ineligible.</li><li><strong>Crewmate:</strong> I decided it means another active member of the sender's own company. Someone from a different company can never be gifted.</li><li><strong>Family member:</strong> I decided it means someone in the sender's family group.</li><li><strong>Amounts:</strong> I set 1 to 1000 tokens per gift, up to 2 decimals. 1000 matches the existing family token send.</li><li><strong>Scheduling:</strong> I allowed delivery up to 90 days ahead. A date without a time counts as the start of that day in UTC.</li><li><strong>Expiry:</strong> I set 30 days from delivery. After that the tokens go back to the sender.</li><li><strong>Taking the tokens:</strong> I take them at confirm, even for a scheduled gift. If the delivery date arrives and the recipient no longer qualifies, the tokens go back to the sender.</li><li><strong>Cancelling:</strong> I let the sender cancel only a scheduled gift. Once delivered, it can't be called back.</li><li><strong>Claiming:</strong> I let a delivered gift be claimed even if the recipient has left the family or company since, but not by a suspended account.</li><li><strong>Hourly limit:</strong> I set 20 gifts an hour per sender.</li><li><strong>Message:</strong> I capped it at 300 characters.</li><li><strong>Card designs:</strong> I used six placeholder ids until the final designs exist.</li><li><strong>More tokens:</strong> I limited a member to one open request at a time, up to 10000 tokens. Super admin can issue a different number than asked.</li><li><strong>Notifications:</strong> I reused the existing payment notification type instead of adding a new one, so no extra database change was needed.</li></ul>
+<h2 id="what-changed-in-the-project">What changed in the project</h2>
+<ul><li>Two new tables, <code>Gift</code> and <code>GiftTokenRequest</code>, with the migration <code>20261222000000_gifting</code>.</li><li>A new <code>/api/gifts</code> route group, and two Super Admin routes under <code>/<wbr>platform/<wbr>admin/<wbr>gift-token-requests</code>.</li><li><code>/api/cron/sweep</code> now also delivers due gifts and expires old ones, and its reply includes a <code>gifts</code> count.</li><li>The existing family token send is untouched.</li></ul>
+<h2 id="not-covered">Not covered</h2>
+<ul><li>Card design artwork and the final list of designs.</li><li>Email to the recipient. The notification inside the app is the only message.</li><li>Fleet Care gift-home benefits and contract gift allowances (Fleet Care 049, 074 and 082). These can build on gifts later.</li></ul>
+</main>
+</div>
+</body>
+</html>

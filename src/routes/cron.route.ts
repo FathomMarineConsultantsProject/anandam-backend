@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { Router } from "express";
 import { recordLiveSnapshot } from "../controllers/superadmin/overview";
 import { sweep } from "../services/booking.service";
+import { processGifts } from "../services/gift.service";
 import { handled } from "../utils/handled";
 
 const router = Router();
@@ -19,7 +20,8 @@ router.get("/sweep", handled(async (req, res) => {
     return;
   }
   await recordLiveSnapshot();
-  res.json(await sweep(undefined, 100));
+  const gifts = await processGifts({ limit: 100 });
+  res.json({ ...(await sweep(undefined, 100)), gifts });
 }));
 
 export default router;

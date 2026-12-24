@@ -149,24 +149,24 @@ Every movement shows in the token history with a `featureKey` and the gift id as
 - Notifications reuse the existing payment type, with `entityType: "GIFT"` and the gift id in `entityId`.
 - The existing family token send (`POST /family/tokens/send`) is untouched.
 
-## Defaults I chose
+## Defaults
 
-The Figma flow and the meeting summary left these open, so I picked a default for each. All of them can change.
+The Figma flow and the meeting summary left these open, so each has a default. All of them can change.
 
-- **Eligible tokens:** I decided the whole wallet balance counts. Figma asks "sufficient eligible tokens?" but does not say what makes a token ineligible.
-- **Crewmate:** I decided it means another active member of the sender's own company. Someone from a different company can never be gifted.
-- **Family member:** I decided it means someone in the sender's family group.
-- **Amounts:** I set 1 to 1000 tokens per gift, up to 2 decimals. 1000 matches the existing family token send.
-- **Scheduling:** I allowed delivery up to 90 days ahead. A date without a time counts as the start of that day in UTC.
-- **Expiry:** I set 30 days from delivery. After that the tokens go back to the sender.
-- **Taking the tokens:** I take them at confirm, even for a scheduled gift. If the delivery date arrives and the recipient no longer qualifies, the tokens go back to the sender.
-- **Cancelling:** I let the sender cancel only a scheduled gift. Once delivered, it can't be called back.
-- **Claiming:** I let a delivered gift be claimed even if the recipient has left the family or company since, but not by a suspended account.
-- **Hourly limit:** I set 20 gifts an hour per sender.
-- **Message:** I capped it at 300 characters.
-- **Card designs:** I used six placeholder ids until the final designs exist.
-- **More tokens:** I limited a member to one open request at a time, up to 10000 tokens. Super admin can issue a different number than asked.
-- **Notifications:** I reused the existing payment notification type instead of adding a new one, so no extra database change was needed.
+- **Eligible tokens:** The whole wallet balance counts. Figma asks "sufficient eligible tokens?" but does not say what makes a token ineligible.
+- **Crewmate:** Another active member of the sender's own company. Someone from a different company can never be gifted.
+- **Family member:** Someone in the sender's family group.
+- **Amounts:** 1 to 1000 tokens per gift, up to 2 decimals. 1000 matches the existing family token send.
+- **Scheduling:** Up to 90 days ahead. A date without a time counts as the start of that day in UTC.
+- **Expiry:** 30 days from delivery. After that the tokens go back to the sender.
+- **Taking the tokens:** Taken at confirm, even for a scheduled gift. If the delivery date arrives and the recipient no longer qualifies, the tokens go back to the sender.
+- **Cancelling:** Only a scheduled gift can be cancelled. Once delivered, it can't be called back.
+- **Claiming:** A delivered gift can be claimed even if the recipient has left the family or company since, but not by a suspended account.
+- **Hourly limit:** 20 gifts an hour per sender.
+- **Message:** 300 characters at most.
+- **Card designs:** Six placeholder ids until the final designs exist.
+- **More tokens:** One open request per member at a time, up to 10000 tokens. Super admin can issue a different number than asked.
+- **Notifications:** The existing payment notification type is reused instead of adding a new one, so no extra database change was needed.
 
 ## What changed in the project
 

@@ -124,6 +124,7 @@ import bookingRoutes from "./routes/booking.route";
 import earningsRoutes from "./routes/earnings.route";
 import cronRoutes from "./routes/cron.route";
 import giftRoutes from "./routes/gift.route";
+import creatorRoutes from "./routes/creator.route";
 import companyRoutes from "./routes/company.route";
 import programmeRoutes from "./routes/programme.route";
 import { revealEncryptedFields } from "./utils/messageCrypto";
@@ -222,6 +223,7 @@ app.use("/api/experiences", experienceRoutes);
 app.use("/api/invitations", invitationRoutes);
 app.use("/api/family", familyRoutes);
 app.use("/api/gifts", giftRoutes);
+app.use("/api/creators", creatorRoutes);
 
 // ======================================================
 // PROFILE

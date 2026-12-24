@@ -20,6 +20,7 @@ export const publicPractitionerWhere: Prisma.PractitionerProfileWhereInput = {
 // BOOKABLE: listed, and may receive a new enquiry.
 export const bookablePractitionerWhere: Prisma.PractitionerProfileWhereInput = {
   ...publicPractitionerWhere,
+  isCreator: false,
   acceptingNewClients: true,
 };
 

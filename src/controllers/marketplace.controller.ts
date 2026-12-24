@@ -239,6 +239,7 @@ export const getPractitionerBySlug = async (
       await prisma.practitionerProfile.findFirst({
         where: {
           ...publicPractitionerWhere,
+          isCreator: false,
           slug,
         },
 

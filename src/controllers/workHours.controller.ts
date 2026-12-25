@@ -1,5 +1,5 @@
 import { Response } from "express";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { AuthRequest } from "../middleware/auth.middleware";
 
 import {
@@ -648,6 +648,151 @@ const subtractExistingWork = (
 };
 
 
+const cutWorkSessions =
+  async (
+    tx: Prisma.TransactionClient,
+    userId: string,
+    date: Date,
+    slotIndexes: number[]
+  ) => {
+    const cuts: WorkInterval[] =
+      slotIndexes.map(
+        (slotIndex) =>
+          getSlotTimeRange(
+            date,
+            slotIndex
+          )
+      );
+
+    const rangeStart =
+      new Date(
+        Math.min(
+          ...cuts.map(
+            (cut) =>
+              cut.start.getTime()
+          )
+        )
+      );
+
+    const rangeEnd =
+      new Date(
+        Math.max(
+          ...cuts.map(
+            (cut) =>
+              cut.end.getTime()
+          )
+        )
+      );
+
+    const sessions =
+      await tx.workSession.findMany({
+        where: {
+          userId,
+
+          startedAt: {
+            lt: rangeEnd,
+          },
+
+          endedAt: {
+            gt: rangeStart,
+          },
+        },
+
+        orderBy: {
+          startedAt: "asc",
+        },
+      });
+
+    const cutAsSessions =
+      cuts.map((cut) => ({
+        startedAt: cut.start,
+        endedAt: cut.end,
+      }));
+
+    let trimmed = 0;
+
+    for (const session of sessions) {
+      if (!session.endedAt) {
+        continue;
+      }
+
+      const touched =
+        cuts.some(
+          (cut) =>
+            session.startedAt <
+              cut.end &&
+            session.endedAt! >
+              cut.start
+        );
+
+      if (!touched) {
+        continue;
+      }
+
+      const remaining =
+        subtractExistingWork(
+          session.startedAt,
+          session.endedAt,
+          cutAsSessions
+        );
+
+      trimmed++;
+
+      if (!remaining.length) {
+        await tx.workSession.delete({
+          where: {
+            id: session.id,
+          },
+        });
+
+        continue;
+      }
+
+      await tx.workSession.update({
+        where: {
+          id: session.id,
+        },
+
+        data: {
+          startedAt:
+            remaining[0].start,
+
+          endedAt:
+            remaining[0].end,
+        },
+      });
+
+      for (
+        const segment of
+        remaining.slice(1)
+      ) {
+        await tx.workSession.create({
+          data: {
+            userId,
+
+            shipLocation:
+              session.shipLocation,
+
+            startedAt:
+              segment.start,
+
+            endedAt:
+              segment.end,
+
+            source:
+              session.source,
+
+            status:
+              "COMPLETED",
+          },
+        });
+      }
+    }
+
+    return trimmed;
+  };
+
+
 // ======================================================
 // CHECK REST / MEAL CONFLICTS
 // ======================================================
@@ -1139,6 +1284,11 @@ export const updateMyDaySlots =
       }
 
 
+      const replaceExisting =
+        req.body.overwrite === true ||
+        req.body.overwrite === "true";
+
+
       const {
         actualStart: actualDayStart,
         actualEnd: actualDayEnd,
@@ -1148,8 +1298,8 @@ export const updateMyDaySlots =
 
 
       /*
-        Don't allow a REST/MEAL edit over
-        an existing work session.
+        A REST/MEAL edit over a work session needs
+        overwrite: true.
       */
       const workSessions =
         await prisma.workSession.findMany({
@@ -1202,10 +1352,42 @@ export const updateMyDaySlots =
           );
 
 
-        if (conflict) {
+        if (!conflict) {
+          continue;
+        }
+
+        const overlapsActive =
+          workSessions.some(
+            (session) =>
+              session.endedAt === null &&
+              session.startedAt <
+                slot.end
+          );
+
+        if (overlapsActive) {
           return res.status(409).json({
+            code:
+              "ACTIVE_SESSION_CONFLICT",
+
             error:
-              `Slot ${update.slotIndex} overlaps an existing work session.`,
+              `Slot ${update.slotIndex} overlaps the active clock-in. Clock out first.`,
+          });
+        }
+
+        if (
+          !replaceExisting ||
+          update.status ===
+            "UNRECORDED"
+        ) {
+          return res.status(409).json({
+            code:
+              "WORK_CONFLICT",
+
+            canOverwrite:
+              true,
+
+            error:
+              `Slot ${update.slotIndex} overlaps an existing work session. Send overwrite: true to replace it.`,
           });
         }
       }
@@ -1248,26 +1430,58 @@ export const updateMyDaySlots =
       }
 
 
-      await prisma.dailyWorkHours.upsert({
-        where: {
-          userId_date: {
-            userId,
-            date,
-          },
-        },
+      const cutIndexes =
+        replaceExisting
+          ? updates
+              .filter(
+                (update) =>
+                  update.status !==
+                  "UNRECORDED"
+              )
+              .map(
+                (update) =>
+                  update.slotIndex
+              )
+          : [];
 
-        update: {
-          statusBlocks:
-            blocks,
-        },
 
-        create: {
-          userId,
-          date,
-          statusBlocks:
-            blocks,
-        },
-      });
+      const replacedWork =
+        await prisma.$transaction(
+          async (tx) => {
+            const trimmed =
+              cutIndexes.length
+                ? await cutWorkSessions(
+                    tx,
+                    userId,
+                    date,
+                    cutIndexes
+                  )
+                : 0;
+
+            await tx.dailyWorkHours.upsert({
+              where: {
+                userId_date: {
+                  userId,
+                  date,
+                },
+              },
+
+              update: {
+                statusBlocks:
+                  blocks,
+              },
+
+              create: {
+                userId,
+                date,
+                statusBlocks:
+                  blocks,
+              },
+            });
+
+            return trimmed;
+          }
+        );
 
 
       const data =
@@ -1282,6 +1496,9 @@ export const updateMyDaySlots =
 
         message:
           "Work/rest record updated",
+
+        replacedWorkSessions:
+          replacedWork,
 
         data,
       });
@@ -1741,7 +1958,13 @@ export const createManualWorkSession =
         startSlotIndex,
         endSlotIndex,
         timezoneOffsetMinutes,
+        overwrite,
       } = req.body;
+
+
+      const replaceExisting =
+        overwrite === true ||
+        overwrite === "true";
 
 
       // ==================================================
@@ -1939,6 +2162,14 @@ export const createManualWorkSession =
       // Existing WORK is NOT considered a conflict.
       // ==================================================
 
+      let replacedSlots:
+        Array<{
+          slotIndex: number;
+          time: string;
+          status: string;
+        }> = [];
+
+
       if (
         gridDate &&
         gridStartIndex !== null &&
@@ -1970,7 +2201,7 @@ export const createManualWorkSession =
         const blocks = rawBlocks;
 
 
-        const conflicts =
+        replacedSlots =
           getNonWorkConflicts(
             blocks,
             gridStartIndex,
@@ -1979,9 +2210,13 @@ export const createManualWorkSession =
 
 
         if (
-          conflicts.length >
-          0
+          replacedSlots.length >
+          0 &&
+          !replaceExisting
         ) {
+
+          const conflicts =
+            replacedSlots;
 
           return res.status(409).json({
             status:
@@ -1994,7 +2229,10 @@ export const createManualWorkSession =
               "Selected work time overlaps a Rest or Meal/Tea/Break period.",
 
             message:
-              "Work cannot be added over Rest or Meal/Tea/Break. Change those slots first or choose a different time.",
+              "Work cannot be added over Rest or Meal/Tea/Break. Send overwrite: true to replace them.",
+
+            canOverwrite:
+              true,
 
             conflicts,
           });
@@ -2312,6 +2550,8 @@ export const createManualWorkSession =
 
           existingWorkSessions:
             overlappingSessions,
+
+          replacedSlots,
         },
 
         day:

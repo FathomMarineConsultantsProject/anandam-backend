@@ -2197,6 +2197,15 @@ export const submitPractitionerOnboarding =
       }
 
 
+      if (profile.isCreator) {
+        return res.status(409).json({
+          code: "USE_CREATOR_PUBLISH",
+          message:
+            "Creator profiles are published from the creator onboarding.",
+        });
+      }
+
+
       // Only DRAFT / REJECTED move to review. The status is part of
       // the update condition so a concurrent moderation wins.
       const submitted =

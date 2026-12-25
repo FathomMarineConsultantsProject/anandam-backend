@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creators API</title>
+<style>
+:root { --text:#1f2328; --muted:#59636e; --line:#d1d9e0; --soft:#f6f8fa; --link:#0969da; }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body { margin:0; color:var(--text); background:#fff; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+.page { display:grid; grid-template-columns:230px minmax(0,1fr); }
+nav { position:sticky; top:0; height:100vh; overflow:auto; padding:24px 16px; border-right:1px solid var(--line); background:var(--soft); font-size:13.5px; }
+nav a { display:block; padding:4px 0; color:var(--text); text-decoration:none; }
+nav a.l3 { padding-left:14px; color:var(--muted); }
+nav a:hover { color:var(--link); }
+main { max-width:980px; padding:32px 40px 96px; }
+h1 { font-size:26px; margin:0 0 8px; }
+h2 { font-size:19px; margin:44px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+h3 { font-size:15.5px; margin:28px 0 10px; }
+a { color:var(--link); }
+ul { padding-left:20px; }
+li { margin:3px 0; }
+code { font:12.5px/1.6 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace; background:var(--soft); border:1px solid var(--line); border-radius:4px; padding:1px 4px; }
+code.call { background:none; border:0; padding:0; font-size:13px; }
+code.call b { display:inline-block; min-width:46px; }
+.get { color:#0969da; } .post { color:#1a7f37; } .patch, .put { color:#9a6700; } .delete { color:#cf222e; }
+table { width:100%; border-collapse:collapse; margin:8px 0 14px; table-layout:fixed; font-size:14px; }
+th, td { border:1px solid var(--line); padding:7px 10px; text-align:left; vertical-align:top; overflow-wrap:break-word; }
+th { background:var(--soft); font-weight:600; }
+.c3 th:nth-child(1) { width:27%; } .c3 th:nth-child(2) { width:35%; }
+@media (max-width:820px) { .page { display:block; } nav { position:static; height:auto; border-right:0; border-bottom:1px solid var(--line); } main { padding:20px 16px 64px; } table { table-layout:auto; } }
+@media print { nav { display:none; } .page { display:block; } main { padding:0; max-width:none; } h2 { break-after:avoid; } tr { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<div class="page">
+<nav>
+<a class="l2" href="#the-flow-step-by-step">The flow, step by step</a>
+<a class="l2" href="#inviting-creators">Inviting creators</a>
+<a class="l3" href="#options">Options</a>
+<a class="l3" href="#preview">Preview</a>
+<a class="l3" href="#send">Send</a>
+<a class="l3" href="#the-senders-invitations">The sender&#x27;s invitations</a>
+<a class="l3" href="#the-invite-link">The invite link</a>
+<a class="l2" href="#creator-onboarding">Creator onboarding</a>
+<a class="l2" href="#the-creators-tab">The Creators tab</a>
+<a class="l2" href="#defaults">Defaults</a>
+<a class="l2" href="#what-changed-in-the-project">What changed in the project</a>
+<a class="l2" href="#not-covered">Not covered</a>
+</nav>
+<main>
+<h1>Creators API</h1>
+<p>Creators are practitioners with a separate Creator category, such as fitness or fashion creators. A member invites a creator by email. The creator registers through the link, fills in a short profile and is published to the Creators tab in the Marketplace without a review step. It follows the "Creators user flow" in Figma.</p>
+<p>Paths start with <code>/api/creators</code>. All calls need a signed-in account except the invite link lookup. Errors look like <code>{ code, message }</code>.</p>
+<h2 id="the-flow-step-by-step">The flow, step by step</h2>
+<table class="c2"><thead><tr><th>Figma step</th><th>Call</th></tr></thead><tbody>
+<tr><td>Marketplace, Creators tab, listing page</td><td><code class="call"><b class="get">GET</b> /creators</code> and <code class="call"><b class="get">GET</b> /creators/categories</code></td></tr>
+<tr><td>Browse categories or search creators</td><td><code class="call"><b class="get">GET</b> /<wbr>creators?<wbr>category=Fitness&amp;<wbr>q=yoga</code></td></tr>
+<tr><td>Select creator, creator profile page</td><td><code class="call"><b class="get">GET</b> /creators/:slug</code></td></tr>
+<tr><td>Invite creators, open email popup</td><td><code class="call"><b class="get">GET</b> /<wbr>creators/<wbr>invites/<wbr>options</code></td></tr>
+<tr><td>Invitation type: single or multiple</td><td><code>mode</code> in the preview and send calls</td></tr>
+<tr><td>Select one of four email templates</td><td><code>templates</code> from the options call</td></tr>
+<tr><td>Preview and personalise</td><td><code class="call"><b class="post">POST</b> /<wbr>creators/<wbr>invites/<wbr>preview</code></td></tr>
+<tr><td>Send invitation, sent successfully</td><td><code class="call"><b class="post">POST</b> /creators/invites</code></td></tr>
+<tr><td>Creator clicks Join Anandüm, registration page</td><td><code class="call"><b class="get">GET</b> /<wbr>creators/<wbr>invites/<wbr>token/<wbr>:token</code>, then the normal sign up</td></tr>
+<tr><td>Register as Practitioner, Creator type</td><td><code class="call"><b class="post">POST</b> /auth/register</code> with <code>accountType: &quot;PRACTITIONER&quot;</code> and the <code>ref</code> from the link</td></tr>
+<tr><td>Personal information, category, bio, links</td><td><code class="call"><b class="patch">PATCH</b> /creators/me</code></td></tr>
+<tr><td>Upload profile picture</td><td>the existing practitioner upload calls</td></tr>
+<tr><td>Complete onboarding, published automatically</td><td><code class="call"><b class="post">POST</b> /creators/me/publish</code></td></tr>
+<tr><td>Manage creator profile</td><td><code class="call"><b class="get">GET</b> /creators/me</code>, <code class="call"><b class="patch">PATCH</b> /creators/me</code>, <code class="call"><b class="post">POST</b> /<wbr>creators/<wbr>me/<wbr>visibility</code></td></tr></tbody></table>
+<h2 id="inviting-creators">Inviting creators</h2>
+<p>Any signed-in member can send creator invitations. Bulk sends and single sends use the same call.</p>
+<h3 id="options">Options</h3>
+<p><code class="call"><b class="get">GET</b> /<wbr>creators/<wbr>invites/<wbr>options</code></p>
+<p>Returns the four <code>templates</code> (<code>key</code>, <code>name</code>, <code>subject</code>, <code>paragraphs</code>), the default email <code>imageUrl</code>, <code>limits</code> (<code>bulkMax</code> 50, <code>noteMax</code> 1000, <code>perDay</code> 100, <code>expiryDays</code> 14), the <code>linkBase</code> the invite links use and <code>emailConfigured</code>.</p>
+<p>Template keys: <code>welcome</code>, <code>collaboration</code>, <code>community</code>, <code>short</code>.</p>
+<h3 id="preview">Preview</h3>
+<p><code class="call"><b class="post">POST</b> /<wbr>creators/<wbr>invites/<wbr>preview</code></p>
+<p>```json</p>
+<p>{</p>
+<p>  "templateKey": "welcome",</p>
+<p>  "mode": "BULK",</p>
+<p>  "note": "Loved your last reel.",</p>
+<p>  "recipients": [</p>
+<p>    { "email": "hello@fitwithpriya.com" },</p>
+<p>    { "email": "maya@gmail.com", "name": "Maya Rao" }</p>
+<p>  ]</p>
+<p>}</p>
+<p>```</p>
+<p>Returns one preview per recipient: <code>email</code>, <code>name</code>, <code>nameSource</code>, <code>subject</code>, <code>greeting</code> and <code>paragraphs</code>. Every recipient gets the same body and their own greeting.</p>
+<p>The greeting name comes from, in order:</p>
+<ul><li>the <code>name</code> sent with the address (<code>nameSource: &quot;ENTERED&quot;</code>)</li><li>the brand in the email domain, so <code>hello@fitwithpriya.com</code> gives "Fitwithpriya", and <code>team@mail.zenbrand.co.in</code> gives "Zenbrand"</li><li>the part before the <code>@</code> for free mail providers, so <code>john.doe42@gmail.com</code> gives "John Doe"</li></ul>
+<p>Both of the last two are <code>nameSource: &quot;EMAIL&quot;</code>. The frontend can show the result and let the sender edit it before sending.</p>
+<h3 id="send">Send</h3>
+<p><code class="call"><b class="post">POST</b> /creators/invites</code></p>
+<p>The body is the same as the preview. <code>recipients</code> can also be a plain list of email addresses. <code>imageUrl</code> (https only) replaces the default email image.</p>
+<ul><li><code>mode</code> is optional. <code>SINGLE</code> needs exactly one address and <code>BULK</code> needs two or more.</li><li>1 to 50 addresses per call. Repeated addresses are sent once.</li><li>Each person gets their own email, so recipients never see each other.</li><li>The reply is <code>201</code> with <code>total</code>, <code>sent</code>, <code>notSent</code>, <code>skipped</code> and a <code>results</code> row per address.</li></ul>
+<p>Result statuses:</p>
+<table class="c2"><thead><tr><th>Status</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>SENT</code></td><td>the email went out</td></tr>
+<tr><td><code>NOT_SENT</code></td><td>the invitation is saved but the email did not go out. The row has a <code>link</code> to share by hand, and the invitation can be resent</td></tr>
+<tr><td><code>ALREADY_INVITED</code></td><td>the sender already has an open invitation for this address</td></tr>
+<tr><td><code>UNAVAILABLE</code></td><td>the address can't be invited. The message is the same whatever the reason, so it does not reveal who has an account</td></tr></tbody></table>
+<p>Errors: <code>INVALID_EMAIL</code>, <code>NO_RECIPIENTS</code>, <code>BULK_LIMIT</code>, <code>SELF_INVITE</code>, <code>SINGLE_ONLY</code>, <code>BULK_NEEDS_MANY</code>, <code>INVALID_MODE</code> (all 422), <code>TOO_MANY_INVITES</code> and <code>INVITATION_LIMIT</code> (429). An unknown <code>templateKey</code> is a 404.</p>
+<h3 id="the-senders-invitations">The sender's invitations</h3>
+<ul><li><code class="call"><b class="get">GET</b> /<wbr>creators/<wbr>invites?<wbr>page=&amp;<wbr>limit=</code> lists the sender's own creator invitations with <code>status</code> (<code>PENDING</code>, <code>ACCEPTED</code>, <code>EXPIRED</code>, <code>CANCELLED</code>), <code>sentOn</code>, <code>opened</code> and <code>acceptedAt</code>, plus <code>stats</code>.</li><li><code class="call"><b class="post">POST</b> /<wbr>creators/<wbr>invites/<wbr>:id/<wbr>resend</code> sends it again and extends the expiry. A second resend inside a minute answers <code>JUST_SENT</code> (429).</li><li><code class="call"><b class="post">POST</b> /<wbr>creators/<wbr>invites/<wbr>:id/<wbr>cancel</code> cancels an open invitation.</li></ul>
+<h3 id="the-invite-link">The invite link</h3>
+<p>The email button opens <code>{linkBase}/<wbr>signup?<wbr>ref={token}&amp;<wbr>as=creator</code>.</p>
+<p><code class="call"><b class="get">GET</b> /<wbr>creators/<wbr>invites/<wbr>token/<wbr>:token</code> needs no sign in. It returns <code>valid</code>, <code>status</code>, <code>name</code>, <code>email</code>, <code>invitedBy</code>, <code>accountType: &quot;PRACTITIONER&quot;</code> and <code>creator: true</code>, so the registration page can fill in the name and email and preselect Practitioner with the Creator type. An unknown token is a 404.</p>
+<p>Registration is the normal <code class="call"><b class="post">POST</b> /auth/register</code> with <code>accountType: &quot;PRACTITIONER&quot;</code> and <code>ref</code> set to the token. When the account is created the invitation is marked accepted and the profile is flagged as a creator. Registering as a member with the same link does not make a creator.</p>
+<h2 id="creator-onboarding">Creator onboarding</h2>
+<p>These calls are for a signed-in creator. Any other account gets <code>NOT_A_CREATOR</code> (403).</p>
+<p><code class="call"><b class="get">GET</b> /creators/me</code> returns the <code>record</code>, the list of <code>missing</code> fields, <code>ready</code> and the category list.</p>
+<p><code class="call"><b class="patch">PATCH</b> /creators/me</code> saves any of these, in any order:</p>
+<table class="c2"><thead><tr><th>Field</th><th>Rule</th></tr></thead><tbody>
+<tr><td><code>fullName</code></td><td>2 to 100 characters</td></tr>
+<tr><td><code>location</code></td><td>up to 120 characters</td></tr>
+<tr><td><code>languages</code></td><td>up to 10 entries</td></tr>
+<tr><td><code>creatorCategory</code></td><td>one of the categories below, any letter case</td></tr>
+<tr><td><code>shortBio</code></td><td>up to 300 characters</td></tr>
+<tr><td><code>about</code></td><td>up to 3000 characters</td></tr>
+<tr><td><code>expertise</code></td><td>up to 10 entries, repeats removed</td></tr>
+<tr><td><code>instagramUrl</code>, <code>youtubeUrl</code>, <code>facebookUrl</code>, <code>tiktokUrl</code>, <code>linkedinUrl</code>, <code>websiteUrl</code>, <code>portfolioUrl</code></td><td>a web address. A missing scheme becomes <code>https://</code>. Anything else is <code>INVALID_LINK</code> (422)</td></tr></tbody></table>
+<p>Categories: Fitness, Yoga, Fashion, Nutrition, Wellness, Mindfulness, Travel, Lifestyle, Food, Music, Photography, Education, Other.</p>
+<p>The profile picture uses the existing calls: <code class="call"><b class="post">POST</b> /<wbr>practitioner-onboarding/<wbr>uploads/<wbr>presign</code> and <code>/uploads/confirm</code> for a photo, or <code class="call"><b class="patch">PATCH</b> /<wbr>practitioner-onboarding/<wbr>avatar</code> to pick an avatar.</p>
+<p><code class="call"><b class="post">POST</b> /creators/me/publish</code> publishes the profile. It needs <code>fullName</code>, <code>location</code>, <code>creatorCategory</code>, <code>shortBio</code>, at least one <code>expertise</code>, at least one link and a profile picture. If anything is missing it answers <code>PROFILE_INCOMPLETE</code> (422) with <code>missing</code>. Otherwise the profile is approved and visible straight away.</p>
+<p>After publishing, <code class="call"><b class="patch">PATCH</b> /creators/me</code> still works, but it cannot empty a required field. <code class="call"><b class="post">POST</b> /<wbr>creators/<wbr>me/<wbr>visibility</code> with <code>{ &quot;visible&quot;: false }</code> hides the profile from the Marketplace and <code>true</code> shows it again. A suspended creator can do neither (<code>PROFILE_SUSPENDED</code>).</p>
+<p>The practitioner submit call (<code>/<wbr>practitioner-onboarding/<wbr>submit</code>) is blocked for creators with <code>USE_CREATOR_PUBLISH</code> (409), so a creator can't drop back into the review queue.</p>
+<h2 id="the-creators-tab">The Creators tab</h2>
+<p>These need the same site access as the rest of the Marketplace.</p>
+<ul><li><code class="call"><b class="get">GET</b> /creators/categories</code> returns every category with the number of published creators.</li><li><code class="call"><b class="get">GET</b> /<wbr>creators?<wbr>q=&amp;<wbr>category=&amp;<wbr>page=&amp;<wbr>limit=</code> lists published creators, newest first, 12 per page by default. <code>q</code> matches name, bio, category, location and expertise tags. Cards carry <code>id</code>, <code>slug</code>, <code>name</code>, <code>category</code>, <code>shortBio</code>, <code>expertise</code>, <code>location</code>, <code>profileImageUrl</code>, <code>avatarMode</code> and <code>avatarId</code>.</li><li><code class="call"><b class="get">GET</b> /creators/:slug</code> returns the profile page: the card fields plus <code>about</code>, <code>languages</code>, <code>links</code> and <code>publishedAt</code>. A hidden, suspended or unfinished profile is a 404. No email or account details are included.</li></ul>
+<p>Creators never show in the practitioner marketplace and can't be booked or sent an enquiry.</p>
+<h2 id="defaults">Defaults</h2>
+<p>The Figma flow and the meeting summary left these open, so each has a default. All of them can change.</p>
+<ul><li><strong>Who can invite:</strong> Any signed-in member. Super admin invitations are unchanged.</li><li><strong>Templates:</strong> Four predefined ones, kept in code. Copy can be swapped without a database change.</li><li><strong>Email image:</strong> One default image from <code>CREATOR_<wbr>INVITE_<wbr>IMAGE_<wbr>URL</code>. A request can send its own https image.</li><li><strong>Greeting:</strong> The entered name, otherwise the brand or name taken from the email.</li><li><strong>Expiry:</strong> 14 days, set by <code>CREATOR_INVITE_DAYS</code>.</li><li><strong>Limits:</strong> 50 addresses per call and 100 invitations per day per sender.</li><li><strong>Existing members:</strong> Skipped without saying why.</li><li><strong>Publishing:</strong> Automatic once the required fields are filled, with no review. Super admin can still unpublish or suspend a profile.</li><li><strong>Required to publish:</strong> Name, location, category, short bio, expertise, one link and a profile picture.</li><li><strong>Categories:</strong> A fixed list of 13.</li><li><strong>Profile type:</strong> A creator is a Practitioner profile with <code>isCreator</code> set, so the existing practitioner screens keep working.</li><li><strong>Invite link domain:</strong> <code>INVITE_LINK_BASE_URL</code>, falling back to <code>FRONTEND_URL</code>. Setting it to the purchased domain changes every link with no code change.</li></ul>
+<h2 id="what-changed-in-the-project">What changed in the project</h2>
+<ul><li>New columns on <code>PractitionerProfile</code>: <code>isCreator</code>, <code>creatorCategory</code>, <code>expertise</code>, <code>tiktokUrl</code>, <code>linkedinUrl</code>, <code>portfolioUrl</code>, <code>creatorPublishedAt</code>. New columns on <code>MarketplaceInvitation</code>: <code>templateKey</code>, <code>imageUrl</code>.- A new <code>/api/creators</code> route group.</li><li>Creator invitations use the existing <code>MarketplaceInvitation</code> table with kind <code>CREATOR</code>. The tracking pixel now records opens for them too.</li><li>Signing up with a creator invitation flags the new practitioner profile.</li><li>The practitioner marketplace list, booking and enquiries skip creators.</li><li>Super admin invitation lists are unchanged and do not show creator invitations.</li></ul>
+<h2 id="not-covered">Not covered</h2>
+<ul><li>The custom domain. Invite links use whatever <code>INVITE_LINK_BASE_URL</code> or <code>FRONTEND_URL</code> is set to.</li><li>Posting content. Creators have a profile only.</li><li>A super admin screen for creators.</li></ul>
+</main>
+</div>
+</body>
+</html>

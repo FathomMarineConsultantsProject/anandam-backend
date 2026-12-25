@@ -498,3 +498,23 @@ export async function sendCompanyInviteEmail(email: string, input: { name: strin
     `),
   });
 }
+
+
+export async function sendCreatorInviteEmail(email: string, input: { subject: string; greeting: string; paragraphs: string[]; link: string; token: string; days: number; imageUrl?: string | null; sender: string }) {
+  const api = (process.env.API_PUBLIC_URL || "https://anandam-backend.vercel.app").replace(/\/$/, "");
+  const pixel = `${api}/api/invitations/open/${encodeURIComponent(input.token)}`;
+  return transporter.sendMail({
+    from: process.env.SMTP_FROM,
+    to: email,
+    subject: input.subject,
+    text: `${input.greeting}\n\n${input.paragraphs.join("\n\n")}\n\nJoin Anandüm: ${input.link}\n\nThe link works for ${input.days} days. Invited by ${input.sender}.`,
+    html: frame(input.subject, `
+      ${input.imageUrl ? `<img src="${escapeHtml(input.imageUrl)}" alt="" style="width:100%;border-radius:8px;margin-bottom:16px">` : ""}
+      <p>${escapeHtml(input.greeting)}</p>
+      ${input.paragraphs.map((item) => `<p>${escapeHtml(item).replace(/\n/g, "<br>")}</p>`).join("")}
+      <p><a href="${input.link}" style="display:inline-block;padding:12px 22px;background:#712E1E;color:#ffffff;border-radius:8px;text-decoration:none">Join Anandüm</a></p>
+      <p style="font-size:13px;color:#8897AD">The link works for ${input.days} days. Invited by ${escapeHtml(input.sender)}.</p>
+      <img src="${pixel}" width="1" height="1" alt="" style="display:none">
+    `),
+  });
+}

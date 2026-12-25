@@ -270,6 +270,14 @@ model PractitionerProfile {
 
   acceptingNewClients Boolean @default(true)
 
+  isCreator          Boolean   @default(false)
+  creatorCategory    String?
+  expertise          String[]  @default([])
+  tiktokUrl          String?
+  linkedinUrl        String?
+  portfolioUrl       String?
+  creatorPublishedAt DateTime?
+
   approvalStatus PractitionerApprovalStatus @default(DRAFT)
 
   // Never show a draft/unapproved practitioner in the USER marketplace.
@@ -303,6 +311,7 @@ model PractitionerProfile {
 
   @@index([approvalStatus, isVisible])
   @@index([practitionerType])
+  @@index([isCreator, isVisible, creatorCategory])
 }
 
 model PractitionerQualification {
@@ -2231,6 +2240,8 @@ model MarketplaceInvitation {
   openedAt     DateTime?
   cancelledAt  DateTime?
   lastSentAt   DateTime?
+  templateKey  String?
+  imageUrl     String?
 
   @@index([senderId, createdAt])
   @@index([recipientUserId, status])

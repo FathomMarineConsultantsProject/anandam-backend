@@ -185,7 +185,7 @@ export const acceptInvitation = wrap(async (req, res) => {
 const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 export const trackInvitationOpen = wrap(async (req, res) => {
   const token = text(req.params.token, 80);
-  if (token) await prisma.marketplaceInvitation.updateMany({ where: { inviteToken: token, adminManaged: true, openedAt: null }, data: { openedAt: new Date() } });
+  if (token) await prisma.marketplaceInvitation.updateMany({ where: { inviteToken: token, openedAt: null, OR: [{ adminManaged: true }, { kind: "CREATOR" }] }, data: { openedAt: new Date() } });
   res.setHeader('Content-Type', 'image/gif');
   res.setHeader('Cache-Control', 'no-store');
   res.end(PIXEL);
@@ -194,6 +194,18 @@ export const trackInvitationOpen = wrap(async (req, res) => {
 export async function acceptInvitationsOnSignup(userId: string, email: string, token?: string) {
   try {
     const now = new Date();
+    const target = {
+      status: 'PREPARED', senderId: { not: userId }, kind: "CREATOR",
+      AND: [
+        { OR: [{ expiresAt: null }, { expiresAt: { gte: now } }] },
+        { OR: [{ recipientEmail: { equals: email, mode: 'insensitive' as const } }, ...(token ? [{ inviteToken: token }] : [])] },
+      ],
+    };
+    const creatorInvite = await prisma.marketplaceInvitation.findFirst({ where: target, select: { id: true } });
+    if (creatorInvite) {
+      const account = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+      if (account?.role === 'PRACTITIONER') await prisma.practitionerProfile.updateMany({ where: { userId }, data: { isCreator: true } });
+    }
     await prisma.marketplaceInvitation.updateMany({
       where: {
         status: 'PREPARED', senderId: { not: userId }, kind: { not: 'PERSONAL_LINK' },

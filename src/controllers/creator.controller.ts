@@ -2,8 +2,9 @@ import { randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { throttleBlocked, throttleRecord } from "../services/authSecurity";
 import {
-  categoryOf, CREATOR_ABOUT_MAX, CREATOR_BIO_MAX, CREATOR_BULK_MAX, CREATOR_CATEGORIES, CREATOR_EXPERTISE_MAX, CREATOR_INVITE_DAYS, CREATOR_INVITES_PER_DAY, CREATOR_NOTE_MAX,
-  creatorGaps, creatorSelect, defaultInviteImage, greetingName, imageOf, INVITE_TEMPLATES, inviteBase, inviteLink, renderInvite, templateOf, toCreatorCard, toCreatorProfile,
+  categoryOf, CONTENT_TYPES, CREATOR_ABOUT_MAX, CREATOR_ACHIEVEMENTS_MAX, CREATOR_BIO_MAX, CREATOR_BULK_MAX, CREATOR_CATEGORIES, CREATOR_EXPERTISE_MAX, CREATOR_EXTRA_LINKS_MAX,
+  CREATOR_FEATURED_MAX, CREATOR_GALLERY_MAX, CREATOR_INVITE_DAYS, CREATOR_INVITES_PER_DAY, CREATOR_NOTE_MAX, CREATOR_TITLE_MAX, creatorCardSelect, creatorDetailInclude,
+  creatorGaps, creatorSelect, experienceOf, EXPERIENCE_RANGES, extraLinksOf, GALLERY_MAX_BYTES, CREATOR_PHOTO_MAX_BYTES, phoneOf, defaultInviteImage, greetingName, imageOf, INVITE_TEMPLATES, inviteBase, inviteLink, renderInvite, templateOf, toCreatorCard, toCreatorProfile,
   urlField,
 } from "../services/creator.service";
 import { prisma } from "../services/platform.service";
@@ -41,11 +42,11 @@ export const listCreators = handled(async (req, res) => {
     AND: [
       LIST_VISIBLE,
       category ? { creatorCategory: category } : {},
-      q ? { OR: [{ user: { fullName: contains } }, { shortBio: contains }, { creatorCategory: contains }, { location: contains }, { expertise: { has: q } }] } : {},
+      q ? { OR: [{ user: { fullName: contains } }, { shortBio: contains }, { professionalTitle: contains }, { creatorCategory: contains }, { location: contains }, { expertise: { has: q } }] } : {},
     ],
   };
   const [rows, total] = await Promise.all([
-    prisma.practitionerProfile.findMany({ where, skip, take, select: creatorSelect, orderBy: [{ creatorPublishedAt: "desc" }, { id: "asc" }] }),
+    prisma.practitionerProfile.findMany({ where, skip, take, select: creatorCardSelect, orderBy: [{ creatorPublishedAt: "desc" }, { id: "asc" }] }),
     prisma.practitionerProfile.count({ where }),
   ]);
   res.json(pageOf(rows.map(toCreatorCard), total, page, limit));
@@ -165,7 +166,7 @@ export const sendCreatorInvites = handled(async (req, res) => {
           }
           const mail = renderInvite(template, item.who.name, note);
           try {
-            await sendCreatorInviteEmail(item.entry.email, { ...mail, link, token: item.token, days: CREATOR_INVITE_DAYS, imageUrl, sender: user.fullName });
+            await sendCreatorInviteEmail(item.entry.email, { ...mail, templateKey: template.key, link, token: item.token, days: CREATOR_INVITE_DAYS, imageUrl, sender: user.fullName });
             await prisma.marketplaceInvitation.update({ where: { id: item.id }, data: { lastSentAt: new Date() } });
             results.push({ ...base, status: "SENT" });
           } catch (error) {
@@ -224,7 +225,7 @@ export const resendCreatorInvite = handled(async (req, res) => {
   if (mailAvailable() && row.recipientEmail) {
     try {
       const mail = renderInvite(template, row.recipientName || "there", row.message && !template.paragraphs.includes(row.message) ? row.message : "");
-      await sendCreatorInviteEmail(row.recipientEmail, { ...mail, link: inviteLink(row.inviteToken), token: row.inviteToken, days: CREATOR_INVITE_DAYS, imageUrl: row.imageUrl, sender: user.fullName });
+      await sendCreatorInviteEmail(row.recipientEmail, { ...mail, templateKey: template.key, link: inviteLink(row.inviteToken), token: row.inviteToken, days: CREATOR_INVITE_DAYS, imageUrl: row.imageUrl, sender: user.fullName });
       emailSent = true;
     } catch (error) {
       console.error("creator invite resend:", error);
@@ -256,13 +257,13 @@ export const creatorInviteByToken = handled(async (req, res) => {
   });
 });
 
-async function ownCreator(req: any) {
-  const profile = await prisma.practitionerProfile.findUnique({ where: { userId: me(req) }, include: { user: { select: { fullName: true, avatarMode: true, avatarId: true, role: true } } } });
+export async function ownCreator(req: any) {
+  const profile = await prisma.practitionerProfile.findUnique({ where: { userId: me(req) }, include: { ...creatorDetailInclude, user: { select: { fullName: true, email: true, avatarMode: true, avatarId: true, role: true } } } });
   if (!profile || !profile.isCreator || profile.user.role !== "PRACTITIONER") fail(403, "NOT_A_CREATOR", "This account is not a creator.");
   return profile!;
 }
 
-function shape(profile: any) {
+export function shape(profile: any) {
   const gaps = creatorGaps(profile, profile.user);
   return {
     record: {
@@ -271,10 +272,21 @@ function shape(profile: any) {
       published: profile.onboardingCompleted && profile.approvalStatus === "APPROVED",
       visible: profile.isVisible,
       onboardingStep: profile.onboardingStep,
+      email: profile.user.email,
+      phone: profile.creatorPhone ?? null,
     },
     missing: gaps,
     ready: gaps.length === 0,
     categories: CREATOR_CATEGORIES,
+    options: {
+      categories: CREATOR_CATEGORIES,
+      experienceRanges: EXPERIENCE_RANGES,
+      contentTypes: CONTENT_TYPES,
+      limits: {
+        expertise: CREATOR_EXPERTISE_MAX, extraLinks: CREATOR_EXTRA_LINKS_MAX, featuredContent: CREATOR_FEATURED_MAX, galleryPhotos: CREATOR_GALLERY_MAX,
+        achievements: CREATOR_ACHIEVEMENTS_MAX, title: CREATOR_TITLE_MAX, about: CREATOR_ABOUT_MAX, profilePhotoBytes: CREATOR_PHOTO_MAX_BYTES, galleryPhotoBytes: GALLERY_MAX_BYTES,
+      },
+    },
   };
 }
 
@@ -312,25 +324,48 @@ export const saveMyCreator = handled(async (req, res) => {
     if (fullName.length < 2) fail(422, "INVALID_NAME", "Enter your full name.");
     step = Math.max(step, 1);
   }
+  if (body.phone !== undefined) {
+    const phone = phoneOf(body.phone);
+    if (!phone) fail(422, "INVALID_PHONE", "Enter a valid phone number, for example +91 98765 43210.");
+    data.creatorPhone = phone;
+    step = Math.max(step, 1);
+  }
   if (body.location !== undefined) {
     data.location = clean(body.location, 120) || null;
     step = Math.max(step, 1);
   }
-  if (body.languages !== undefined) data.languages = listOf(body.languages, "Languages", 10, 40);
+  if (body.languages !== undefined) {
+    data.languages = listOf(body.languages, "Languages", 10, 40);
+    step = Math.max(step, 1);
+  }
+  if (body.about !== undefined) {
+    const about = clean(body.about, CREATOR_ABOUT_MAX);
+    data.about = about || null;
+    data.shortBio = about ? about.slice(0, CREATOR_BIO_MAX) : null;
+    step = Math.max(step, 1);
+  }
   if (body.creatorCategory !== undefined) {
     const category = categoryOf(body.creatorCategory);
     if (!category) fail(422, "INVALID_CATEGORY", `Category must be one of ${CREATOR_CATEGORIES.join(", ")}.`);
     data.creatorCategory = category;
     step = Math.max(step, 2);
   }
-  if (body.shortBio !== undefined) {
-    data.shortBio = clean(body.shortBio, CREATOR_BIO_MAX) || null;
-    step = Math.max(step, 3);
+  if (body.title !== undefined) {
+    data.professionalTitle = clean(body.title, CREATOR_TITLE_MAX) || null;
+    step = Math.max(step, 2);
   }
-  if (body.about !== undefined) data.about = clean(body.about, CREATOR_ABOUT_MAX) || null;
   if (body.expertise !== undefined) {
     data.expertise = listOf(body.expertise, "Expertise", CREATOR_EXPERTISE_MAX, 60);
-    step = Math.max(step, 3);
+    step = Math.max(step, 2);
+  }
+  if (body.experience !== undefined) {
+    if (body.experience === null || String(body.experience).trim() === "") data.experienceRange = null;
+    else {
+      const range = experienceOf(body.experience);
+      if (!range) fail(422, "INVALID_EXPERIENCE", `Years of experience must be one of ${EXPERIENCE_RANGES.join(", ")}.`);
+      data.experienceRange = range;
+    }
+    step = Math.max(step, 2);
   }
   for (const [field, label] of LINKS) {
     if (body[field] === undefined) continue;
@@ -339,7 +374,23 @@ export const saveMyCreator = handled(async (req, res) => {
     } catch (error: any) {
       fail(422, "INVALID_LINK", error.message);
     }
-    step = Math.max(step, 4);
+    step = Math.max(step, 3);
+  }
+  if (body.extraLinks !== undefined) {
+    if (!Array.isArray(body.extraLinks)) fail(422, "INVALID_LIST", "extraLinks must be a list.");
+    if (body.extraLinks.length > CREATOR_EXTRA_LINKS_MAX) fail(422, "TOO_MANY", `You can add at most ${CREATOR_EXTRA_LINKS_MAX} extra links.`);
+    data.extraLinks = body.extraLinks.map((item: any) => {
+      const label = clean(item?.label, 40);
+      let url: string | null | undefined;
+      try {
+        url = urlField(item?.url, label || "Link");
+      } catch (error: any) {
+        fail(422, "INVALID_LINK", error.message);
+      }
+      if (!label || !url) fail(422, "INVALID_LINK", "Each extra link needs a name and a valid web address.");
+      return { label, url };
+    });
+    step = Math.max(step, 3);
   }
   if (!Object.keys(data).length && fullName === undefined) fail(422, "NOTHING_TO_SAVE", "Nothing to save.");
 

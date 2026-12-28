@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { sanitizeExternalUrl } from "./practitionerVisibility";
 
 export const CREATOR_INVITE_DAYS = Math.max(1, Number(process.env.CREATOR_INVITE_DAYS) || 14);
@@ -8,9 +9,58 @@ export const CREATOR_BIO_MAX = 300;
 export const CREATOR_ABOUT_MAX = 3000;
 export const CREATOR_EXPERTISE_MAX = 10;
 
+export const CREATOR_TITLE_MAX = 100;
+export const CREATOR_FEATURED_MAX = 12;
+export const CREATOR_GALLERY_MAX = 12;
+export const CREATOR_ACHIEVEMENTS_MAX = 20;
+export const CREATOR_EXTRA_LINKS_MAX = 6;
+export const GALLERY_MAX_BYTES = 10 * 1024 * 1024;
+export const CREATOR_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+export const CREATOR_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
 export const CREATOR_CATEGORIES = [
-  "Fitness", "Yoga", "Fashion", "Nutrition", "Wellness", "Mindfulness", "Travel", "Lifestyle", "Food", "Music", "Photography", "Education", "Other",
+  "Travel", "Photography & Filmmaking", "Sailing", "Fitness & Wellness", "Dance", "Music", "Other",
 ] as const;
+
+export const EXPERIENCE_RANGES = ["Less than 1 year", "1\u20133 years", "3\u20135 years", "5\u201310 years", "10+ years"] as const;
+
+export const experienceOf = (value: unknown): string | null => {
+  const wanted = String(value ?? "").trim().replace(/\s*-\s*/g, "\u2013").toLowerCase();
+  return EXPERIENCE_RANGES.find((item) => item.toLowerCase() === wanted) ?? null;
+};
+
+export const CONTENT_TYPES = ["VIDEO", "ARTICLE", "PODCAST", "PROJECT", "OTHER"] as const;
+
+export const contentTypeOf = (value: unknown): string | null => {
+  const wanted = String(value ?? "").trim().toUpperCase();
+  return CONTENT_TYPES.find((item) => item === wanted) ?? null;
+};
+
+export const phoneOf = (value: unknown): string | null => {
+  const raw = String(value ?? "").trim();
+  if (!/^\+?[0-9][0-9 ()-]{5,22}$/.test(raw)) return null;
+  const digits = raw.replace(/\D/g, "");
+  return digits.length >= 7 && digits.length <= 15 ? raw.replace(/\s+/g, " ") : null;
+};
+
+export function thumbnailFor(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./, "").replace(/^m\./, "");
+    let id: string | null = null;
+    if (host === "youtu.be") id = parsed.pathname.split("/")[1] || null;
+    else if (host === "youtube.com" || host === "music.youtube.com") {
+      if (parsed.pathname === "/watch") id = parsed.searchParams.get("v");
+      else {
+        const match = parsed.pathname.match(/^\/(?:shorts|embed|live)\/([^/?]+)/);
+        id = match ? match[1] : null;
+      }
+    }
+    return id && /^[\w-]{6,20}$/.test(id) ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : null;
+  } catch {
+    return null;
+  }
+}
 
 export const categoryOf = (value: unknown): string | null => {
   const wanted = String(value ?? "").trim().toLowerCase();
@@ -115,16 +165,29 @@ export const urlField = (value: unknown, label: string): string | null | undefin
   return url.slice(0, 500);
 };
 
-export const creatorSelect = {
+export const creatorCardSelect = {
   id: true,
   slug: true,
   creatorCategory: true,
+  professionalTitle: true,
   expertise: true,
   shortBio: true,
-  about: true,
   location: true,
-  languages: true,
   profileImageUrl: true,
+  creatorPublishedAt: true,
+  user: { select: { fullName: true, avatarMode: true, avatarId: true } },
+} satisfies Prisma.PractitionerProfileSelect;
+
+export const creatorDetailInclude = {
+  creatorFeatured: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+  creatorGallery: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+  creatorAchievements: { orderBy: [{ year: "desc" }, { sortOrder: "asc" }] },
+} satisfies Prisma.PractitionerProfileInclude;
+
+export const creatorSelect = {
+  ...creatorCardSelect,
+  about: true,
+  languages: true,
   websiteUrl: true,
   instagramUrl: true,
   facebookUrl: true,
@@ -132,9 +195,17 @@ export const creatorSelect = {
   tiktokUrl: true,
   linkedinUrl: true,
   portfolioUrl: true,
-  creatorPublishedAt: true,
-  user: { select: { fullName: true, avatarMode: true, avatarId: true } },
-} as const;
+  experienceRange: true,
+  extraLinks: true,
+  creatorFeatured: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+  creatorGallery: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+  creatorAchievements: { orderBy: [{ year: "desc" }, { sortOrder: "asc" }] },
+} satisfies Prisma.PractitionerProfileSelect;
+
+export const extraLinksOf = (row: any): { label: string; url: string }[] =>
+  (Array.isArray(row.extraLinks) ? row.extraLinks : [])
+    .map((item: any) => ({ label: String(item?.label ?? "").slice(0, 40), url: sanitizeExternalUrl(item?.url) }))
+    .filter((item: any) => item.label && item.url);
 
 const links = (row: any) => ({
   instagram: sanitizeExternalUrl(row.instagramUrl),
@@ -151,6 +222,7 @@ export const toCreatorCard = (row: any) => ({
   slug: row.slug,
   name: row.user?.fullName ?? null,
   category: row.creatorCategory,
+  title: row.professionalTitle ?? null,
   shortBio: row.shortBio,
   expertise: row.expertise ?? [],
   location: row.location,
@@ -164,17 +236,24 @@ export const toCreatorProfile = (row: any) => ({
   about: row.about,
   languages: row.languages ?? [],
   links: links(row),
+  extraLinks: extraLinksOf(row),
+  experience: row.experienceRange ?? null,
+  featuredContent: (row.creatorFeatured ?? []).map((item: any) => ({ id: item.id, title: item.title, type: item.contentType, url: item.url, description: item.description, thumbnailUrl: item.thumbnailUrl })),
+  gallery: (row.creatorGallery ?? []).map((item: any) => ({ id: item.id, url: item.url })),
+  achievements: (row.creatorAchievements ?? []).map((item: any) => ({ id: item.id, name: item.name, year: item.year, description: item.description })),
   publishedAt: row.creatorPublishedAt,
 });
 
 export function creatorGaps(row: any, user: { fullName?: string | null; avatarMode?: string | null }) {
   const missing: string[] = [];
   if (!user.fullName?.trim()) missing.push("fullName");
+  if (!row.creatorPhone?.trim()) missing.push("phone");
   if (!row.location?.trim()) missing.push("location");
+  if (!(row.languages?.length > 0)) missing.push("languages");
+  if (!row.about?.trim()) missing.push("about");
   if (!row.creatorCategory) missing.push("creatorCategory");
-  if (!row.shortBio?.trim()) missing.push("shortBio");
+  if (!row.professionalTitle?.trim()) missing.push("title");
   if (!(row.expertise?.length > 0)) missing.push("expertise");
-  if (!Object.values(links(row)).some(Boolean)) missing.push("links");
   if (!row.profileImageUrl && user.avatarMode !== "AVATAR") missing.push("profilePicture");
   return missing;
 }

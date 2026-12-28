@@ -500,21 +500,54 @@ export async function sendCompanyInviteEmail(email: string, input: { name: strin
 }
 
 
-export async function sendCreatorInviteEmail(email: string, input: { subject: string; greeting: string; paragraphs: string[]; link: string; token: string; days: number; imageUrl?: string | null; sender: string }) {
-  const api = (process.env.API_PUBLIC_URL || "https://anandam-backend.vercel.app").replace(/\/$/, "");
-  const pixel = `${api}/api/invitations/open/${encodeURIComponent(input.token)}`;
+type CreatorInviteInput = { subject: string; greeting: string; paragraphs: string[]; link: string; token: string; days: number; imageUrl?: string | null; sender: string; templateKey?: string };
+
+function creatorInviteHtml(input: CreatorInviteInput) {
+  const layout = input.templateKey === "collaboration" ? "bold" : input.templateKey === "community" ? "warm" : input.templateKey === "short" ? "professional" : "minimal";
+  const brand = "#712E1E";
+  const paragraphs = input.paragraphs.map((item) => `<p style="margin:0 0 14px">${escapeHtml(item).replace(/\n/g, "<br>")}</p>`).join("");
+  const image = input.imageUrl ? `<img src="${escapeHtml(input.imageUrl)}" alt="" style="width:100%;border-radius:8px;margin:0 0 18px;display:block">` : "";
+  const steps = `
+    <p style="margin:18px 0 6px;font-weight:700">Here is a quick overview of the next steps:</p>
+    <p style="margin:0 0 6px"><b>1. Accept your invitation:</b> open the link below to start your creator account.</p>
+    <p style="margin:0 0 14px"><b>2. Set up your profile:</b> add your details, links and a few photos so the community can get to know you.</p>`;
+  const button = `<p style="margin:22px 0"><a href="${input.link}" style="display:inline-block;padding:13px 26px;background:${brand};color:#ffffff;border-radius:8px;text-decoration:none;font-weight:600">Join Anand\u00fcm</a></p>`;
+  const foot = `
+    <p style="margin:0 0 4px;font-size:13px;color:#5B6678">The link works for ${input.days} days.</p>
+    <p style="margin:14px 0 0">Best regards,<br><b>${escapeHtml(input.sender)}</b></p>
+    <p style="margin:22px 0 0;font-size:12px;color:#8897AD">This is an automated message. Please do not reply to this email.</p>`;
+  const pixel = `<img src="${(process.env.API_PUBLIC_URL || "https://anandam-backend.vercel.app").replace(/\/$/, "")}/api/invitations/open/${encodeURIComponent(input.token)}" width="1" height="1" alt="" style="display:none">`;
+  const font = "font-family:Arial,Helvetica,sans-serif;color:#20283A;line-height:1.55;font-size:15px";
+  const hello = `<p style="margin:0 0 14px;font-weight:700">${escapeHtml(input.greeting)}</p>`;
+  const logo = `<div style="font-size:20px;font-weight:700;color:${brand};margin:0 0 18px">Anand\u00fcm</div>`;
+
+  if (layout === "bold") {
+    return `<div style="max-width:600px;margin:0 auto;${font};background:#ffffff">
+      <div style="background:${brand};color:#ffffff;padding:36px 32px;border-radius:12px 12px 0 0;text-align:center">
+        <div style="font-size:30px;font-weight:800;line-height:1.2">Hey, Creator!<br>You are invited</div>
+        <div style="margin-top:10px;font-size:15px;opacity:.9">A little invitation to something bigger</div>
+      </div>
+      <div style="padding:28px 32px;border:1px solid #EFE6DF;border-top:none;border-radius:0 0 12px 12px">${image}${hello}${paragraphs}${steps}${button}${foot}</div>${pixel}</div>`;
+  }
+  if (layout === "warm") {
+    return `<div style="background:#F8F1E9;padding:24px 12px;${font}"><div style="max-width:600px;margin:0 auto;background:#FFFDF9;border:1px solid #EADFD3;border-radius:16px;padding:32px">
+      ${logo}${image}${hello}${paragraphs}${steps}${button}${foot}</div>${pixel}</div>`;
+  }
+  if (layout === "professional") {
+    return `<div style="max-width:600px;margin:0 auto;${font};background:#ffffff;border:1px solid #E5E5E5">
+      <div style="background:${brand};color:#ffffff;padding:18px 28px;font-size:19px;font-weight:700">Anand\u00fcm</div>
+      <div style="padding:28px">${image}<p style="margin:0 0 14px;font-size:17px;font-weight:700">Creator invitation</p>${hello}${paragraphs}${steps}${button}${foot}</div>${pixel}</div>`;
+  }
+  return `<div style="max-width:600px;margin:0 auto;${font};background:#ffffff;padding:32px">
+    ${logo}<h2 style="margin:0 0 18px;font-size:22px;color:#20283A">Your invitation to join Anand\u00fcm.</h2>${image}${hello}${paragraphs}${steps}${button}${foot}${pixel}</div>`;
+}
+
+export async function sendCreatorInviteEmail(email: string, input: CreatorInviteInput) {
   return transporter.sendMail({
     from: process.env.SMTP_FROM,
     to: email,
     subject: input.subject,
-    text: `${input.greeting}\n\n${input.paragraphs.join("\n\n")}\n\nJoin Anandüm: ${input.link}\n\nThe link works for ${input.days} days. Invited by ${input.sender}.`,
-    html: frame(input.subject, `
-      ${input.imageUrl ? `<img src="${escapeHtml(input.imageUrl)}" alt="" style="width:100%;border-radius:8px;margin-bottom:16px">` : ""}
-      <p>${escapeHtml(input.greeting)}</p>
-      ${input.paragraphs.map((item) => `<p>${escapeHtml(item).replace(/\n/g, "<br>")}</p>`).join("")}
-      <p><a href="${input.link}" style="display:inline-block;padding:12px 22px;background:#712E1E;color:#ffffff;border-radius:8px;text-decoration:none">Join Anandüm</a></p>
-      <p style="font-size:13px;color:#8897AD">The link works for ${input.days} days. Invited by ${escapeHtml(input.sender)}.</p>
-      <img src="${pixel}" width="1" height="1" alt="" style="display:none">
-    `),
+    text: `${input.greeting}\n\n${input.paragraphs.join("\n\n")}\n\nNext steps:\n1. Accept your invitation.\n2. Set up your profile.\n\nJoin Anand\u00fcm: ${input.link}\n\nThe link works for ${input.days} days. Invited by ${input.sender}.`,
+    html: creatorInviteHtml(input),
   });
 }

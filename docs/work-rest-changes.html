@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Work/Rest time log: changes</title>
+<style>
+  body { font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2933; max-width: 860px; margin: 40px auto; padding: 0 20px; }
+  h1 { font-size: 26px; margin-bottom: 4px; }
+  h2 { font-size: 19px; margin-top: 36px; border-bottom: 1px solid #e4e7eb; padding-bottom: 6px; }
+  h3 { font-size: 15px; margin: 22px 0 6px; }
+  p, li { margin: 6px 0; }
+  code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: #f3f4f6; padding: 12px 14px; border-radius: 6px; overflow-x: auto; font-size: 13px; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  th, td { border: 1px solid #e4e7eb; padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: #f9fafb; }
+  .muted { color: #616e7c; }
+</style>
+</head>
+<body>
+
+<h1>Work/Rest time log: changes</h1>
+<p class="muted">Branch: <code>krishs-fixes</code> (backend <code>40c7d52</code>, frontend <code>9265309</code>)</p>
+
+<h2>Backend</h2>
+
+<p>File changed: <code>src/controllers/workHours.controller.ts</code>. No schema change and no migration.</p>
+
+<h3>POST /api/work-hours/sessions/manual</h3>
+<p>New optional body field <code>overwrite</code> (boolean, default <code>false</code>).</p>
+<table>
+  <tr><th>overwrite</th><th>Slots in the range already hold Rest or Meal</th></tr>
+  <tr><td>false or missing</td><td>409 <code>REST_MEAL_CONFLICT</code> as before. The response now also has <code>canOverwrite: true</code>.</td></tr>
+  <tr><td>true</td><td>The work session is saved and every Rest or Meal slot in the range becomes Work in the same call. The replaced slots are returned in <code>meta.replacedSlots</code>.</td></tr>
+</table>
+<p>Example: Work from 1:30 to 3:00 over three Rest slots saves in one request, no deletes needed.</p>
+<pre>{
+  "startedAt": "2026-12-19T20:00:00.000Z",
+  "endedAt": "2026-12-19T21:30:00.000Z",
+  "shipLocation": "Engine Room",
+  "selectedDate": "2026-12-20",
+  "startSlotIndex": 3,
+  "endSlotIndex": 6,
+  "overwrite": true
+}</pre>
+
+<h3>PATCH /api/work-hours/day/:date/slots</h3>
+<p>New optional body field <code>overwrite</code> (boolean, default <code>false</code>). Used when setting Rest or Meal over slots that are already Work.</p>
+<table>
+  <tr><th>Case</th><th>Result</th></tr>
+  <tr><td>Slot overlaps a completed work session, no overwrite</td><td>409 <code>WORK_CONFLICT</code> with <code>canOverwrite: true</code></td></tr>
+  <tr><td>Same, with <code>overwrite: true</code></td><td>The work session is trimmed or split around the slot. A session that is fully covered is removed. Location and source are kept on the split parts. The response has <code>replacedWorkSessions</code> (count).</td></tr>
+  <tr><td>Slot overlaps the active clock-in</td><td>409 <code>ACTIVE_SESSION_CONFLICT</code>, with or without overwrite. Clock out first.</td></tr>
+  <tr><td>Status <code>UNRECORDED</code> over Work</td><td>Still 409. Clearing Work goes through <code>DELETE /sessions/:sessionId</code>.</td></tr>
+</table>
+<pre>{
+  "updates": [{ "slotIndex": 4, "status": "MEAL" }],
+  "overwrite": true
+}</pre>
+
+<h3>Unchanged</h3>
+<ul>
+  <li>Unfilled slots still show as Rest on completed days.</li>
+  <li>Clients that do not send <code>overwrite</code> behave exactly as before.</li>
+  <li>Both calls return the refreshed day in the same shape as before.</li>
+</ul>
+
+<h2>Frontend</h2>
+
+<h3>src/api/workRestApi.js</h3>
+<ul>
+  <li><code>updateWorkRestSlots(date, updates, options)</code> sends <code>overwrite</code> from <code>options.overwrite</code>.</li>
+  <li><code>createManualWorkSession(...)</code> accepts and sends <code>overwrite</code> (defaults to <code>true</code>).</li>
+</ul>
+
+<h3>src/pages/WorkRestPage.jsx</h3>
+<ul>
+  <li>Removed the Edit/Done button, the edit mode state and the "Edit mode is on" note. Past days and filled slots are clickable directly.</li>
+  <li><code>AddSlotEditor</code> is now the single menu for empty, Rest and Meal slots: Work, Rest, Meal/Tea/Break and Clear. The slot's current status is disabled. <code>RecordedSlotEditor</code> is removed.</li>
+  <li>Work: pick the end time and it saves immediately, replacing Rest and Meal in the range. The start is the clicked slot. The location is remembered from the last save (<code>anandam.workrest.lastLocation</code> in local storage). Choosing "Other" for the location shows a Save button for the typed value.</li>
+  <li>Rest and Meal now send <code>overwrite: true</code>, so they replace Work in that slot.</li>
+  <li><code>handleManualWork(endIndex, location)</code> takes the end slot and location as arguments so the save can run from the end-time or location change.</li>
+  <li><code>WorkSessionEditor</code>: opens with start time, end time and location already editable (no Edit step). Added Rest and Meal buttons that replace the slot. Delete stays. "Save changes" shows only after something changes.</li>
+  <li>Filled slot in the current half hour: Work is disabled there (clock in once that half hour is over).</li>
+  <li>Rest and Meal still apply to one slot at a time.</li>
+</ul>
+
+<h2>Tested</h2>
+<ul>
+  <li>API: 23 checks covering Work over Rest and Meal, Rest and Meal over Work (split and removal), active clock-in refusal, and isolation between users.</li>
+  <li>Browser, local app: 10 checks covering no Edit button, the three options in one menu, Work saved over three Rest slots with no delete, and Meal over a Work slot changing only that slot.</li>
+</ul>
+
+</body>
+</html>

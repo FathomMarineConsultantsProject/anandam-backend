@@ -2201,7 +2201,7 @@ export const submitPractitionerOnboarding =
         return res.status(409).json({
           code: "USE_CREATOR_PUBLISH",
           message:
-            "Creator profiles are published from the creator onboarding.",
+            "Creator profiles are submitted with POST /practitioner-onboarding/creator/submit.",
         });
       }
 

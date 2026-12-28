@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creator onboarding: changes</title>
+<style>
+  body { font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2933; max-width: 900px; margin: 40px auto; padding: 0 20px; }
+  h1 { font-size: 26px; margin-bottom: 4px; }
+  h2 { font-size: 19px; margin-top: 36px; border-bottom: 1px solid #e4e7eb; padding-bottom: 6px; }
+  h3 { font-size: 15px; margin: 22px 0 6px; }
+  p, li { margin: 6px 0; }
+  code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: #f3f4f6; padding: 12px 14px; border-radius: 6px; overflow-x: auto; font-size: 13px; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  th, td { border: 1px solid #e4e7eb; padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: #f9fafb; }
+  .muted { color: #616e7c; }
+</style>
+</head>
+<body>
+
+<h1>Creator onboarding: changes</h1>
+<p class="muted">Follows the "creator onboarding" screens in Figma (four steps: basic details, creator details, online presence, review and submit).</p>
+
+<h2>Where the calls live</h2>
+<p>Every creator profile call below is available at both paths and behaves the same:</p>
+<ul>
+  <li><code>/api/creators/me/...</code></li>
+  <li><code>/api/practitioner-onboarding/creator/...</code> (creators are practitioners)</li>
+</ul>
+<p>Only a creator account can use them. Any other account gets <code>NOT_A_CREATOR</code> (403).</p>
+
+<h2>Profile</h2>
+
+<h3>GET /creators/me</h3>
+<p>Returns <code>record</code>, <code>missing</code>, <code>ready</code> and <code>options</code> (categories, experience ranges, content types, limits). The record includes the account <code>email</code> and the private <code>phone</code>.</p>
+
+<h3>PATCH /creators/me</h3>
+<p>Saves any of these fields. Send only what changed.</p>
+<table>
+  <tr><th>Field</th><th>Step</th><th>Rule</th></tr>
+  <tr><td><code>fullName</code></td><td>1</td><td>2 to 100 characters</td></tr>
+  <tr><td><code>phone</code></td><td>1</td><td>7 to 15 digits, may start with +. Private. <code>INVALID_PHONE</code> (422) otherwise</td></tr>
+  <tr><td><code>location</code></td><td>1</td><td>up to 120 characters</td></tr>
+  <tr><td><code>languages</code></td><td>1</td><td>up to 10</td></tr>
+  <tr><td><code>about</code></td><td>1</td><td>up to 3000 characters. The card summary is the first 300</td></tr>
+  <tr><td><code>creatorCategory</code></td><td>2</td><td>Travel, Photography &amp; Filmmaking, Sailing, Fitness &amp; Wellness, Dance, Music, Other</td></tr>
+  <tr><td><code>title</code></td><td>2</td><td>up to 100 characters</td></tr>
+  <tr><td><code>expertise</code></td><td>2</td><td>up to 10, repeats removed</td></tr>
+  <tr><td><code>experience</code></td><td>2</td><td>optional: Less than 1 year, 1&ndash;3, 3&ndash;5, 5&ndash;10, 10+ years. Empty clears it</td></tr>
+  <tr><td><code>instagramUrl</code>, <code>youtubeUrl</code>, <code>facebookUrl</code>, <code>websiteUrl</code></td><td>3</td><td>web address. Missing scheme becomes https. Bad value is <code>INVALID_LINK</code> (422)</td></tr>
+  <tr><td><code>extraLinks</code></td><td>3</td><td>up to 6 of <code>{ label, url }</code>, for example Vimeo. Replaces the list</td></tr>
+</table>
+
+<h3>POST /creators/me/submit</h3>
+<p>Publishes the profile (<code>/publish</code> does the same). Required: name, phone, location, languages, about, category, title, at least one expertise and a profile picture. Links, featured content, gallery and achievements are optional. Missing fields come back as <code>PROFILE_INCOMPLETE</code> (422) with <code>missing</code>. Otherwise the profile goes live at once.</p>
+
+<h2>Featured content (new)</h2>
+<table>
+  <tr><th>Call</th><th>Body</th></tr>
+  <tr><td><code>POST /creators/me/featured</code></td><td><code>{ title, type, url, description? }</code>. Returns 201 and the updated profile</td></tr>
+  <tr><td><code>PATCH /creators/me/featured/:id</code></td><td>any of those fields</td></tr>
+  <tr><td><code>DELETE /creators/me/featured/:id</code></td><td></td></tr>
+</table>
+<p><code>type</code> is VIDEO, ARTICLE, PODCAST, PROJECT or OTHER. Up to 12 items (<code>LIMIT_REACHED</code>, 409). YouTube links get a <code>thumbnailUrl</code>. Other links have <code>null</code>.</p>
+
+<h2>Achievements (new)</h2>
+<table>
+  <tr><th>Call</th><th>Body</th></tr>
+  <tr><td><code>POST /creators/me/achievements</code></td><td><code>{ name, year, description? }</code></td></tr>
+  <tr><td><code>PATCH /creators/me/achievements/:id</code></td><td>any of those fields</td></tr>
+  <tr><td><code>DELETE /creators/me/achievements/:id</code></td><td></td></tr>
+</table>
+<p>Year is between 1950 and this year. Up to 20, listed newest year first.</p>
+
+<h2>Photos (new)</h2>
+<ol>
+  <li><code>POST /creators/me/uploads/url</code> with <code>{ kind, fileName, contentType, sizeBytes }</code>. <code>kind</code> is <code>PROFILE_IMAGE</code> (up to 5 MB) or <code>GALLERY</code> (up to 10 MB each, 12 photos). JPG, PNG or WebP. Returns <code>uploadUrl</code> and <code>pathname</code>.</li>
+  <li>The browser sends the file to <code>uploadUrl</code> with a PUT and the same Content-Type.</li>
+  <li><code>POST /creators/me/uploads/confirm</code> with <code>{ kind, pathname }</code>. A profile photo replaces the old one. A gallery photo is added.</li>
+</ol>
+<p><code>DELETE /creators/me/gallery/:id</code> removes a gallery photo.</p>
+<p>Errors: <code>INVALID_KIND</code>, <code>INVALID_FILE</code>, <code>UNSUPPORTED_TYPE</code> (415), <code>FILE_TOO_LARGE</code> (413), <code>LIMIT_REACHED</code> (409), <code>NOT_YOURS</code> (403), <code>UPLOAD_NOT_FOUND</code> (404), <code>STORAGE_UNAVAILABLE</code> (503).</p>
+
+<h2>Changes to existing responses</h2>
+<ul>
+  <li><strong>Categories:</strong> the list is now the seven above. <code>GET /creators/categories</code> returns seven entries.</li>
+  <li><strong>Creator cards</strong> (<code>GET /creators</code>) have a new <code>title</code>. Search also matches the title.</li>
+  <li><strong>Profile page</strong> (<code>GET /creators/:slug</code>) now also returns <code>extraLinks</code>, <code>experience</code>, <code>featuredContent</code>, <code>gallery</code> and <code>achievements</code>. Phone and email are never included.</li>
+  <li><strong>Required to publish</strong> changed: phone, languages, about and title are now required. Links and the separate short bio are no longer required.</li>
+  <li><strong>Invitation email</strong> now has four layouts matching the four templates: minimal (welcome), bold (collaboration), warm (community) and professional (short). Each includes the next steps and the Join Anand&uuml;m button.</li>
+  <li><code>POST /practitioner-onboarding/submit</code> still returns <code>USE_CREATOR_PUBLISH</code> (409) for creators. The message now points to the creator submit call.</li>
+</ul>
+
+<h2>Database</h2>
+<ul>
+  <li><code>PractitionerProfile</code>: new <code>creatorPhone</code>, <code>experienceRange</code>, <code>extraLinks</code>. The title uses the existing <code>professionalTitle</code>.</li>
+  <li>New tables: <code>CreatorFeaturedContent</code>, <code>CreatorGalleryImage</code>, <code>CreatorAchievement</code>.</li>
+</ul>
+
+<h2>Backend files</h2>
+<ul>
+  <li><code>src/controllers/creatorProfile.controller.ts</code> (new): featured content, achievements, uploads, gallery</li>
+  <li><code>src/services/creatorBlob.ts</code> (new): signed upload, check and delete for creator photos</li>
+  <li><code>src/controllers/creator.controller.ts</code>: new fields, steps, response shape, list select</li>
+  <li><code>src/services/creator.service.ts</code>: categories, limits, phone and experience rules, thumbnails, required fields, profile shape</li>
+  <li><code>src/routes/creator.route.ts</code>: shared creator router mounted at <code>/me</code></li>
+  <li><code>src/routes/practitionerOnboarding.route.ts</code>: mounts the same router at <code>/creator</code></li>
+  <li><code>src/utils/mailer.ts</code>: four invitation email layouts</li>
+  <li><code>src/controllers/practitionerOnboarding.controller.ts</code>: message text only</li>
+  <li><code>prisma/schema.prisma</code> and one new folder under <code>prisma/migrations</code></li>
+</ul>
+
+<h2>Tested</h2>
+<ul>
+  <li>Creators suite: 141 checks pass. It covers every field rule, link safety, the featured content, achievement, photo and gallery limits, ownership checks, the practitioner path, and the public profile.</li>
+  <li>Gifting, superadmin, family, Fleet Care and work/rest suites still pass.</li>
+  <li>The photo upload itself (PUT to storage and confirm) needs a try on the deployed backend. The local setup has no storage.</li>
+</ul>
+
+</body>
+</html>

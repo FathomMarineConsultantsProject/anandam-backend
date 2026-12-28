@@ -28,6 +28,11 @@ import {
 } from "../controllers/practitionerOnboarding.controller";
 
 
+import {
+  creatorSelfRouter,
+} from "./creator.route";
+
+
 const router =
   express.Router();
 
@@ -44,6 +49,12 @@ router.use(
   requireRole(
     UserRole.PRACTITIONER
   )
+);
+
+
+router.use(
+  "/creator",
+  creatorSelfRouter
 );
 
 

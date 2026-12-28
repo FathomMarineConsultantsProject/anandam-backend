@@ -277,6 +277,13 @@ model PractitionerProfile {
   linkedinUrl        String?
   portfolioUrl       String?
   creatorPublishedAt DateTime?
+  creatorPhone       String?
+  experienceRange    String?
+  extraLinks         Json      @default("[]")
+
+  creatorFeatured     CreatorFeaturedContent[]
+  creatorGallery      CreatorGalleryImage[]
+  creatorAchievements CreatorAchievement[]
 
   approvalStatus PractitionerApprovalStatus @default(DRAFT)
 
@@ -2868,4 +2875,48 @@ model GiftTokenRequest {
 
   @@index([userId, status])
   @@index([status, createdAt])
+}
+
+
+model CreatorFeaturedContent {
+  id          String   @id @default(uuid())
+  profileId   String
+  title       String
+  contentType String
+  url         String
+  description String?
+  thumbnailUrl String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  profile PractitionerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, sortOrder])
+}
+
+model CreatorGalleryImage {
+  id        String   @id @default(uuid())
+  profileId String
+  url       String
+  pathname  String   @unique
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  profile PractitionerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, sortOrder])
+}
+
+model CreatorAchievement {
+  id          String   @id @default(uuid())
+  profileId   String
+  name        String
+  year        Int
+  description String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  profile PractitionerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, sortOrder])
 }

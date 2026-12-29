@@ -3,7 +3,7 @@ import { authenticateToken } from "../middleware/auth.middleware";
 import {
   listExperiences, mine, getExperience, createExperience, updateExperience,
   publishExperience, deleteExperience, likeExperience, presignExperienceImage,
-  confirmExperienceImage, deleteExperienceImage,
+  confirmExperienceImage, deleteExperienceImage, experiencePlaces,
 } from "../controllers/experience.controller";
 
 const router = Router();
@@ -11,6 +11,7 @@ const router = Router();
 router.use(authenticateToken);
 router.get("/", listExperiences);
 router.get("/mine", mine); // must precede /:id
+router.get("/places", experiencePlaces);
 router.post("/", createExperience);
 router.get("/:id", getExperience);
 router.patch("/:id", updateExperience);

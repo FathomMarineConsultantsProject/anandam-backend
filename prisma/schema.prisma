@@ -2920,3 +2920,111 @@ model CreatorAchievement {
 
   @@index([profileId, sortOrder])
 }
+
+model CommunityStory {
+  id            String   @id @default(uuid())
+  authorId      String
+  authorName    String
+  anonymous     Boolean  @default(false)
+  audience      String   @default("EVERYONE")
+  circleId      String?
+  topic         String
+  title         String
+  body          String   @db.Text
+  photoUrl      String?
+  photoPathname String?
+  likedBy       String[] @default([])
+  shareToken    String?  @unique
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([audience, circleId, createdAt])
+  @@index([authorId, createdAt])
+  @@index([topic, createdAt])
+}
+
+model CommunityContest {
+  id             String   @id @default(uuid())
+  title          String
+  subtitle       String?
+  prize          String?  @db.Text
+  rules          String?  @db.Text
+  categories     Json     @default("[]")
+  votesPerUser   Int      @default(3)
+  entriesPerUser Int      @default(3)
+  startsAt       DateTime @default(now())
+  closesAt       DateTime
+  status         String   @default("ACTIVE")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  entries CommunityContestEntry[]
+  votes   CommunityContestVote[]
+
+  @@index([status, closesAt])
+}
+
+model CommunityContestEntry {
+  id             String           @id @default(uuid())
+  contestId      String
+  contest        CommunityContest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  authorId       String
+  authorName     String
+  title          String
+  category       String
+  photoUrl       String
+  photoPathname  String           @unique
+  allowInstagram Boolean          @default(false)
+  status         String           @default("ACTIVE")
+  votesCount     Int              @default(0)
+  createdAt      DateTime         @default(now())
+
+  votes CommunityContestVote[]
+
+  @@index([contestId, status, votesCount])
+  @@index([contestId, category, createdAt])
+  @@index([authorId, createdAt])
+}
+
+model CommunityContestVote {
+  id        String                @id @default(uuid())
+  contestId String
+  contest   CommunityContest      @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  entryId   String
+  entry     CommunityContestEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  voterId   String
+  createdAt DateTime              @default(now())
+
+  @@unique([entryId, voterId])
+  @@index([contestId, voterId])
+}
+
+model CommunityCelebration {
+  id        String   @id @default(uuid())
+  title     String
+  kind      String   @default("HOLIDAY")
+  month     Int
+  day       Int
+  year      Int?
+  accent    String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  wishes CommunityWish[]
+
+  @@index([active, month, day])
+}
+
+model CommunityWish {
+  id            String               @id @default(uuid())
+  celebrationId String
+  celebration   CommunityCelebration @relation(fields: [celebrationId], references: [id], onDelete: Cascade)
+  userId        String
+  occasionYear  Int
+  message       String?
+  createdAt     DateTime             @default(now())
+
+  @@unique([celebrationId, userId, occasionYear])
+  @@index([celebrationId, occasionYear])
+}

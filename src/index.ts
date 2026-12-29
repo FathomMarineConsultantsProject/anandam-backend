@@ -95,6 +95,7 @@ import { UserRole } from "@prisma/client";
 import resortOwnerRoutes from "./routes/resortOwner.route";
 import resortPublicRoutes from "./routes/resortPublic.route";
 import experienceRoutes from "./routes/experience.route";
+import communityRoutes from "./routes/community.route";
 import invitationRoutes from "./routes/invitation.route";
 import familyRoutes from "./routes/family.route";
 
@@ -220,6 +221,7 @@ app.use("/api/company", companyRoutes);
 app.use("/api/programmes", programmeRoutes);
 // Member-created experience stories: USER, PRACTITIONER, RESORT_OWNER.
 app.use("/api/experiences", experienceRoutes);
+app.use("/api/community", communityRoutes);
 app.use("/api/invitations", invitationRoutes);
 app.use("/api/family", familyRoutes);
 app.use("/api/gifts", giftRoutes);

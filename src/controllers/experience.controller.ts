@@ -108,8 +108,23 @@ export const listExperiences = wrap(async (req, res) => {
   const page = Math.max(1, Math.min(100000, Math.floor(Number(req.query.page) || 1)));
   const limit = Math.max(1, Math.min(24, Math.floor(Number(req.query.limit) || 12)));
   const search = field(req.query.search, 120);
+  const city = field(req.query.city, 120);
+  const place = field(req.query.place, 180);
+  const currency = field(req.query.currency, 3).toUpperCase();
+  const visitType = field(req.query.visitType, 40).toUpperCase();
+  const minAmount = req.query.minAmount === undefined || req.query.minAmount === "" ? null : Number(req.query.minAmount);
+  const maxAmount = req.query.maxAmount === undefined || req.query.maxAmount === "" ? null : Number(req.query.maxAmount);
+  if ((minAmount !== null && !Number.isFinite(minAmount)) || (maxAmount !== null && !Number.isFinite(maxAmount))) fail(422, "INVALID_AMOUNT", "Enter a valid cost range.");
+  const amount: Prisma.DecimalNullableFilter = {};
+  if (minAmount !== null) amount.gte = new Prisma.Decimal(minAmount);
+  if (maxAmount !== null) amount.lte = new Prisma.Decimal(maxAmount);
   const where: Prisma.MarketplaceExperienceWhereInput = {
     status: STATUS_PUBLISHED,
+    ...(city ? { city: { equals: city, mode: "insensitive" } } : {}),
+    ...(place ? { placeVisited: { contains: place, mode: "insensitive" } } : {}),
+    ...(currency ? { currency } : {}),
+    ...(["DAY_VISIT", "OVERNIGHT_STAY"].includes(visitType) ? { visitType } : {}),
+    ...(Object.keys(amount).length ? { amountSpent: amount } : {}),
     ...(search ? { OR: [
       { title: { contains: search, mode: "insensitive" } },
       { placeVisited: { contains: search, mode: "insensitive" } },
@@ -117,11 +132,40 @@ export const listExperiences = wrap(async (req, res) => {
       { reasonForVisit: { contains: search, mode: "insensitive" } },
     ] } : {}),
   };
+  const sort = String(req.query.sort || "recent");
+  const orderBy: Prisma.MarketplaceExperienceOrderByWithRelationInput[] =
+    sort === "cost_low" ? [{ amountSpent: { sort: "asc", nulls: "last" } }, { publishedAt: "desc" }]
+    : sort === "cost_high" ? [{ amountSpent: { sort: "desc", nulls: "last" } }, { publishedAt: "desc" }]
+    : sort === "rating" ? [{ rating: { sort: "desc", nulls: "last" } }, { publishedAt: "desc" }]
+    : [{ publishedAt: "desc" }];
   const [rows, total] = await Promise.all([
-    prisma.marketplaceExperience.findMany({ where, select: publicFields, orderBy: { publishedAt: "desc" }, skip: (page - 1) * limit, take: limit }),
+    prisma.marketplaceExperience.findMany({ where, select: publicFields, orderBy, skip: (page - 1) * limit, take: limit }),
     prisma.marketplaceExperience.count({ where }),
   ]);
   res.json({ experiences: rows.map(row => view(row, userId(req))), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
+});
+
+export const experiencePlaces = wrap(async (req, res) => {
+  const search = field(req.query.search, 120);
+  const where: Prisma.MarketplaceExperienceWhereInput = {
+    status: STATUS_PUBLISHED,
+    ...(search ? { OR: [
+      { placeVisited: { contains: search, mode: "insensitive" } },
+      { city: { contains: search, mode: "insensitive" } },
+    ] } : {}),
+  };
+  const groups = await prisma.marketplaceExperience.groupBy({
+    by: ["city", "currency"], where, _count: { _all: true }, _avg: { amountSpent: true, rating: true },
+    _min: { amountSpent: true }, _max: { amountSpent: true },
+    orderBy: { _count: { id: "desc" } }, take: 100,
+  });
+  res.json({ places: groups.map(group => ({
+    city: group.city, currency: group.currency, experiences: group._count._all,
+    averageCost: group._avg.amountSpent ? Number(group._avg.amountSpent) : null,
+    lowestCost: group._min.amountSpent ? Number(group._min.amountSpent) : null,
+    highestCost: group._max.amountSpent ? Number(group._max.amountSpent) : null,
+    averageRating: group._avg.rating ? Number(group._avg.rating.toFixed(1)) : null,
+  })) });
 });
 export const mine = wrap(async (req, res) => {
   const rows = await prisma.marketplaceExperience.findMany({ where: { authorId: userId(req) }, select: publicFields, orderBy: { updatedAt: "desc" }, take: 100 });

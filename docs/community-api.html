@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Community API</title>
+<style>
+:root { --text:#1f2328; --muted:#59636e; --line:#d1d9e0; --soft:#f6f8fa; --link:#0969da; }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body { margin:0; color:var(--text); background:#fff; font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+.page { display:grid; grid-template-columns:230px minmax(0,1fr); }
+nav { position:sticky; top:0; height:100vh; overflow:auto; padding:24px 16px; border-right:1px solid var(--line); background:var(--soft); font-size:13.5px; }
+nav a { display:block; padding:4px 0; color:var(--text); text-decoration:none; }
+nav a.l3 { padding-left:14px; color:var(--muted); }
+nav a:hover { color:var(--link); }
+main { max-width:980px; padding:32px 40px 96px; }
+h1 { font-size:26px; margin:0 0 8px; }
+h2 { font-size:19px; margin:44px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+h3 { font-size:15.5px; margin:28px 0 10px; }
+a { color:var(--link); }
+ul { padding-left:20px; }
+li { margin:3px 0; }
+code { font:12.5px/1.6 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace; background:var(--soft); border:1px solid var(--line); border-radius:4px; padding:1px 4px; }
+code.call { background:none; border:0; padding:0; font-size:13px; }
+code.call b { display:inline-block; min-width:46px; }
+.get { color:#0969da; } .post { color:#1a7f37; } .patch, .put { color:#9a6700; } .delete { color:#cf222e; }
+table { width:100%; border-collapse:collapse; margin:8px 0 14px; table-layout:fixed; font-size:14px; }
+th, td { border:1px solid var(--line); padding:7px 10px; text-align:left; vertical-align:top; overflow-wrap:break-word; }
+th { background:var(--soft); font-weight:600; }
+.c3 th:nth-child(1) { width:27%; } .c3 th:nth-child(2) { width:35%; }
+@media (max-width:820px) { .page { display:block; } nav { position:static; height:auto; border-right:0; border-bottom:1px solid var(--line); } main { padding:20px 16px 64px; } table { table-layout:auto; } }
+@media print { nav { display:none; } .page { display:block; } main { padding:0; max-width:none; } h2 { break-after:avoid; } tr { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<div class="page">
+<nav>
+<a class="l2" href="#page-to-call">Page to call</a>
+<a class="l2" href="#home">Home</a>
+<a class="l2" href="#photo-contest">Photo contest</a>
+<a class="l3" href="#enter-a-photo">Enter a photo</a>
+<a class="l3" href="#votes">Votes</a>
+<a class="l2" href="#celebrations">Celebrations</a>
+<a class="l2" href="#stories">Stories</a>
+<a class="l2" href="#experiences-by-place-and-cost">Experiences by place and cost</a>
+<a class="l2" href="#super-admin">Super admin</a>
+<a class="l2" href="#defaults-used-where-figma-did-not-say">Defaults used where Figma did not say</a>
+<a class="l2" href="#what-changed-in-the-project">What changed in the project</a>
+</nav>
+<main>
+<h1>Community API</h1>
+<p>Backs the Community tab in the marketplace and the "Share an experience" flow in Figma. Three parts: the <strong>Sea Lens photo contest</strong> (entries, votes, leaderboard), <strong>Celebrations on board</strong> (send wishes), and <strong>Stories</strong> (short posts from ships and from home). Experiences, where a member posts a place they visited with photos, what it cost and a rating, already existed. Browsing them by place and by cost is new.</p>
+<p>All calls need a signed-in member unless noted. Community paths start with <code>/api/community</code>. Experience paths start with <code>/api/experiences</code>. Errors look like <code>{ code, message }</code>. List calls return <code>{ rows, pagination }</code> unless noted.</p>
+<h2 id="page-to-call">Page to call</h2>
+<table class="c2"><thead><tr><th>Figma screen</th><th>Call</th></tr></thead><tbody>
+<tr><td>Community tab, everything above the fold</td><td><code class="call"><b class="get">GET</b> /community</code></td></tr>
+<tr><td>Contest header, countdown, prize</td><td><code class="call"><b class="get">GET</b> /community/contest</code></td></tr>
+<tr><td>Leaderboard, live</td><td><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>contest/<wbr>leaderboard</code></td></tr>
+<tr><td>The entries grid, category chips</td><td><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>contest/<wbr>entries?<wbr>category=</code></td></tr>
+<tr><td>Enter a photo (upload, name, title, category)</td><td><code class="call"><b class="post">POST</b> /community/uploads/url</code>, browser PUT, then <code class="call"><b class="post">POST</b> /<wbr>community/<wbr>contest/<wbr>entries</code></td></tr>
+<tr><td>Vote with the heart</td><td><code class="call"><b class="post">POST</b> /<wbr>community/<wbr>contest/<wbr>entries/<wbr>:id/<wbr>vote</code> and <code>DELETE</code> to take it back</td></tr>
+<tr><td>Celebrations on board, Send wishes</td><td><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>celebrations</code>, <code class="call"><b class="post">POST</b> /<wbr>community/<wbr>celebrations/<wbr>:id/<wbr>wish</code></td></tr>
+<tr><td>Stories to share, Read story</td><td><code class="call"><b class="get">GET</b> /community/stories</code>, <code class="call"><b class="get">GET</b> /community/stories/:id</code></td></tr>
+<tr><td>Share your story form</td><td><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>stories/<wbr>options</code>, <code class="call"><b class="post">POST</b> /community/stories</code></td></tr>
+<tr><td>Story page: Share, Edit, Delete</td><td><code>shareToken</code> in the story, <code class="call"><b class="patch">PATCH</b> /community/stories/:id</code>, <code class="call"><b class="delete">DELETE</b> /community/stories/:id</code></td></tr>
+<tr><td>Share an experience, browse by place and cost</td><td><code class="call"><b class="get">GET</b> /experiences</code>, <code class="call"><b class="get">GET</b> /experiences/places</code></td></tr></tbody></table>
+<h2 id="home">Home</h2>
+<p><code class="call"><b class="get">GET</b> /community</code> returns <code>contest</code> (the current contest with its top three leaderboard rows, or <code>null</code>), <code>celebrations</code>, the six newest <code>stories</code> this member can see, and <code>membership</code> (<code>crew</code> and <code>family</code>, true when the member has one, so the form can disable "My Crew" or "My family").</p>
+<h2 id="photo-contest">Photo contest</h2>
+<p><code class="call"><b class="get">GET</b> /community/contest</code></p>
+<p>Returns the current contest: <code>id</code>, <code>title</code>, <code>subtitle</code>, <code>prize</code>, <code>rules</code>, <code>categories</code>, <code>state</code> (<code>UPCOMING</code>, <code>OPEN</code> or <code>CLOSED</code>), <code>closesAt</code>, <code>countdown</code> (<code>days</code>, <code>hours</code>, <code>minutes</code>, <code>seconds</code>, or <code>null</code> once closed), <code>secondsLeft</code>, <code>votesPerUser</code>, <code>entriesPerUser</code>, <code>myVotes</code> (<code>used</code>, <code>remaining</code>) and <code>leaderboard</code>. <code>404 NO_CONTEST</code> when none exists.</p>
+<p>Default categories: Light on the water, Life on board, Ports at night, Home and family, Other.</p>
+<p><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>contest/<wbr>leaderboard?<wbr>limit=3</code> returns <code>{ leaderboard: [{ rank,<wbr> entryId,<wbr> title,<wbr> author: { name },<wbr> photoUrl,<wbr> votesCount }] }</code>. Ties go to the earlier entry.</p>
+<p><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>contest/<wbr>entries?<wbr>category=&amp;<wbr>sort=votes|<wbr>recent&amp;<wbr>page=&amp;<wbr>limit=</code> returns the grid. Each row has <code>id</code>, <code>title</code>, <code>category</code>, <code>photoUrl</code>, <code>author.name</code>, <code>votesCount</code>, <code>votedByMe</code>, <code>isMine</code>. <code>category=All</code> or empty means all. <code>limit</code> defaults to 12.</p>
+<p><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>contest/<wbr>entries/<wbr>mine</code> lists the member's own entries.</p>
+<h3 id="enter-a-photo">Enter a photo</h3>
+<ul><li><code class="call"><b class="post">POST</b> /community/uploads/url</code> with <code>{ &quot;purpose&quot;: &quot;ENTRY&quot;,<wbr> &quot;fileName&quot;,<wbr> &quot;contentType&quot;,<wbr> &quot;sizeBytes&quot; }</code>. JPG, PNG or WebP up to 10 MB. Returns <code>{ pathname,<wbr> uploadUrl,<wbr> maxBytes,<wbr> expiresAt }</code>.</li><li>The browser sends the file with <code>PUT</code> to <code>uploadUrl</code>, with the same <code>Content-Type</code>.</li><li><code class="call"><b class="post">POST</b> /<wbr>community/<wbr>contest/<wbr>entries</code> with <code>{ &quot;authorName&quot;,<wbr> &quot;title&quot;,<wbr> &quot;category&quot;,<wbr> &quot;photoPathname&quot;,<wbr> &quot;allowInstagram&quot; }</code>. <code>authorName</code> falls back to the account name. <code>allowInstagram</code> records the permission from the small print under the form. Returns <code>201 { entry }</code>.</li></ul>
+<p>Errors: <code>CONTEST_CLOSED</code> (409), <code>INVALID_CATEGORY</code>, <code>TITLE_REQUIRED</code>, <code>NAME_REQUIRED</code>, <code>LIMIT_REACHED</code> (409, 3 entries each), <code>NOT_YOURS</code> (403, the photo was not uploaded by this member), <code>UPLOAD_NOT_FOUND</code> (404), <code>IMAGE_INVALID</code>, <code>STORAGE_UNAVAILABLE</code> (503).</p>
+<p><code class="call"><b class="delete">DELETE</b> /<wbr>community/<wbr>contest/<wbr>entries/<wbr>:id</code> removes the member's own entry.</p>
+<h3 id="votes">Votes</h3>
+<p><code class="call"><b class="post">POST</b> /<wbr>community/<wbr>contest/<wbr>entries/<wbr>:id/<wbr>vote</code> returns <code>{ votesCount,<wbr> votedByMe,<wbr> remaining }</code>. Each member has 3 votes per contest, one per photo. Voting twice for the same photo counts once. <code>DELETE</code> on the same path takes the vote back.</p>
+<p>Errors: <code>OWN_ENTRY</code> (403), <code>VOTE_LIMIT</code> (409), <code>CONTEST_CLOSED</code> (409), <code>404</code> for a removed entry.</p>
+<p><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>contest/<wbr>votes/<wbr>mine</code> returns <code>{ limit,<wbr> used,<wbr> remaining,<wbr> entryIds }</code>.</p>
+<h2 id="celebrations">Celebrations</h2>
+<p><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>celebrations</code> returns <code>{ celebrations }</code> ordered by the nearest date: <code>id</code>, <code>title</code>, <code>kind</code>, <code>accent</code>, <code>date</code>, <code>daysAway</code>, <code>wishesCount</code>, <code>wishedByMe</code>. A celebration with no year repeats every year. One with a year shows until that day passes.</p>
+<p><code class="call"><b class="post">POST</b> /<wbr>community/<wbr>celebrations/<wbr>:id/<wbr>wish</code> with an optional <code>{ &quot;message&quot; }</code> (200 characters). One wish per member per occasion. Sending again updates the message. Returns <code>{ wishesCount,<wbr> wishedByMe }</code>. <code>DELETE</code> on the same path withdraws it.</p>
+<p>Christmas on board (25 Dec) and Day of the Seafarer (25 Jun) exist from the start.</p>
+<h2 id="stories">Stories</h2>
+<p><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>stories/<wbr>options</code> returns <code>topics</code>, <code>audiences</code> and <code>limits</code>. Topics are suggestions, a custom topic is accepted ("Other" in the form).</p>
+<p><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>stories?<wbr>topic=&amp;<wbr>search=&amp;<wbr>audience=&amp;<wbr>page=&amp;<wbr>limit=</code> lists stories the member may read, newest first, <code>limit</code> default 9. Rows have <code>id</code>, <code>title</code>, <code>topic</code>, <code>excerpt</code>, <code>photoUrl</code>, <code>audience</code>, <code>anonymous</code>, <code>author.name</code>, <code>readMinutes</code>, <code>likesCount</code>, <code>likedByMe</code>, <code>isMine</code>, <code>createdAt</code>. The full <code>body</code> comes from <code class="call"><b class="get">GET</b> /community/stories/:id</code>.</p>
+<p><code class="call"><b class="post">POST</b> /community/stories</code></p>
+<p>```</p>
+<p>{ "authorName": "Ravi Shetty", "title": "...", "story": "...", "topic": "What I miss most",</p>
+<p>  "audience": "EVERYONE", "anonymous": false, "photoPathname": "..." }</p>
+<p>```</p>
+<p><code>audience</code> is <code>EVERYONE</code>, <code>MY_CREW</code> or <code>MY_FAMILY</code>. Crew means the author's company, family means the author's family group, fixed when the story is posted. <code>NO_CREW</code> or <code>NO_FAMILY</code> (422) when the member has none. A story needs a title, a topic and at least 20 characters. The photo is optional, uploaded with <code>purpose: &quot;STORY&quot;</code> (5 MB) the same way as a contest photo. Returns <code>201 { story }</code> with <code>body</code> and, for the author, <code>shareToken</code>.</p>
+<p>With <code>anonymous: true</code> everyone else sees the author as "Anonymous" and no author id. The author still sees their own name in <code>authorName</code>.</p>
+<p>Other calls:</p>
+<ul><li><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>stories/<wbr>mine</code></li><li><code class="call"><b class="patch">PATCH</b> /community/stories/:id</code> changes any of the fields above, author only. <code>photoPathname: null</code> removes the photo.</li><li><code class="call"><b class="delete">DELETE</b> /community/stories/:id</code>, author only.</li><li><code class="call"><b class="post">POST</b> /<wbr>community/<wbr>stories/<wbr>:id/<wbr>like</code> toggles a like and returns <code>{ likesCount,<wbr> likedByMe }</code>.</li><li><code class="call"><b class="get">GET</b> /<wbr>community/<wbr>stories/<wbr>shared/<wbr>:token</code> needs no sign-in and only opens stories whose audience is <code>EVERYONE</code>. Use it for the Share button.</li></ul>
+<p>Stories outside the member's audience answer <code>404</code>, so their existence is not revealed.</p>
+<h2 id="experiences-by-place-and-cost">Experiences by place and cost</h2>
+<p><code class="call"><b class="get">GET</b> /experiences</code> takes these new filters next to <code>search</code>, <code>page</code> and <code>limit</code>:</p>
+<table class="c2"><thead><tr><th>Query</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>city</code></td><td>exact city, any case</td></tr>
+<tr><td><code>place</code></td><td>part of the place name</td></tr>
+<tr><td><code>minAmount</code>, <code>maxAmount</code></td><td>cost range</td></tr>
+<tr><td><code>currency</code></td><td>three letter code, for example <code>INR</code>. Use it with a cost range so amounts compare</td></tr>
+<tr><td><code>visitType</code></td><td><code>DAY_VISIT</code> or <code>OVERNIGHT_STAY</code></td></tr>
+<tr><td><code>sort</code></td><td><code>recent</code> (default), <code>cost_low</code>, <code>cost_high</code>, <code>rating</code></td></tr></tbody></table>
+<p><code class="call"><b class="get">GET</b> /<wbr>experiences/<wbr>places?<wbr>search=</code> returns <code>{ places }</code>, one row per city and currency: <code>city</code>, <code>currency</code>, <code>experiences</code>, <code>averageCost</code>, <code>lowestCost</code>, <code>highestCost</code>, <code>averageRating</code>. Use it for the "by place" view.</p>
+<h2 id="super-admin">Super admin</h2>
+<p>Behind the <code>SUPER_ADMIN</code> role, under <code>/api/community/admin</code>.</p>
+<table class="c2"><thead><tr><th>Call</th><th>Does</th></tr></thead><tbody>
+<tr><td><code class="call"><b class="get">GET</b> /contests</code></td><td>all contests with entry and vote counts</td></tr>
+<tr><td><code class="call"><b class="post">POST</b> /contests</code></td><td><code>title</code>, <code>closesAt</code> needed. Optional <code>subtitle</code>, <code>prize</code>, <code>rules</code>, <code>categories</code>, <code>startsAt</code>, <code>votesPerUser</code>, <code>entriesPerUser</code></td></tr>
+<tr><td><code class="call"><b class="patch">PATCH</b> /contests/:id</code></td><td>change any field. <code>status</code> is <code>ACTIVE</code>, <code>CLOSED</code> or <code>DRAFT</code></td></tr>
+<tr><td><code class="call"><b class="get">GET</b> /contests/:id/entries</code></td><td>every entry, including removed ones</td></tr>
+<tr><td><code class="call"><b class="patch">PATCH</b> /entries/:id</code></td><td><code>{ &quot;status&quot;: &quot;REMOVED&quot; }</code> hides an entry and its votes, <code>ACTIVE</code> brings it back</td></tr>
+<tr><td><code class="call"><b class="get">GET</b> /celebrations</code>, <code class="call"><b class="post">POST</b> /celebrations</code></td><td><code>title</code>, <code>month</code>, <code>day</code> needed. Optional <code>year</code>, <code>kind</code>, <code>accent</code></td></tr>
+<tr><td><code class="call"><b class="patch">PATCH</b> /celebrations/:id</code>, <code class="call"><b class="delete">DELETE</b> /celebrations/:id</code></td><td>edit, switch off with <code>active: false</code>, or delete</td></tr></tbody></table>
+<p>The page shows the contest with the latest closing date that is <code>ACTIVE</code>. Create the next contest here once the current one ends.</p>
+<h2 id="defaults-used-where-figma-did-not-say">Defaults used where Figma did not say</h2>
+<ul><li>Each member gets 3 votes and 3 entries per contest. Both can be changed per contest.</li><li>Members cannot vote for their own photo.</li><li>Contest photos up to 10 MB, story photos up to 5 MB.</li><li>A wish is one per member per celebration per year.</li></ul>
+<h2 id="what-changed-in-the-project">What changed in the project</h2>
+<ul><li>New tables: <code>CommunityStory</code>, <code>CommunityContest</code>, <code>CommunityContestEntry</code>, <code>CommunityContestVote</code>, <code>CommunityCelebration</code>, <code>CommunityWish</code>.</li><li>New files: <code>community.route.ts</code>, <code>community.controller.ts</code>, <code>communityContest.controller.ts</code>, <code>communityAdmin.controller.ts</code>, <code>community.service.ts</code>.</li><li>Changed: <code>experience.controller.ts</code> and <code>experience.route.ts</code> (filters and the places call), <code>index.ts</code> (route mounted).</li><li>Photo uploads reuse the same blob store as the creator photos.</li></ul>
+</main>
+</div>
+</body>
+</html>

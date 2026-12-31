@@ -16,6 +16,11 @@ enum UserRole {
   COMPANY_ADMIN
 }
 
+enum Gender {
+  MALE
+  FEMALE
+}
+
 enum PractitionerApprovalStatus {
   DRAFT
   PENDING_REVIEW
@@ -166,6 +171,8 @@ model User {
   // AVATAR   = show one of the predefined avatars
   avatarMode String  @default("INITIALS")
   avatarId   String?
+
+  gender Gender?
 
   // Relationships
   moodLogs                 MoodLog[]

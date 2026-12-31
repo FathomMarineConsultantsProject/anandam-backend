@@ -1,5 +1,5 @@
 import { Response } from "express";
-import { PrismaClient, Prisma } from "@prisma/client";
+import { PrismaClient, Prisma, Gender } from "@prisma/client";
 import { AuthRequest } from "../middleware/auth.middleware";
 
 const prisma = new PrismaClient();
@@ -29,6 +29,18 @@ const parseOptionalDate = (
   }
 
   return date;
+};
+
+
+// ======================================================
+// HELPER - PARSE GENDER
+// ======================================================
+
+const parseGender = (value: unknown): Gender | null | undefined => {
+  if (value === null || value === "") return null;
+  const v = String(value).trim().toUpperCase();
+  if (v === "MALE" || v === "FEMALE") return v as Gender;
+  return undefined;
 };
 
 
@@ -77,6 +89,7 @@ export const updateProfile = async (
 
       avatarMode,
       avatarId,
+      gender,
     } = req.body;
 
 
@@ -121,6 +134,17 @@ export const updateProfile = async (
         error:
           "avatarId is required when avatarMode is AVATAR",
       });
+    }
+
+
+    let parsedGender: Gender | null | undefined;
+    if (gender !== undefined) {
+      parsedGender = parseGender(gender);
+      if (parsedGender === undefined) {
+        return res.status(400).json({
+          error: "gender must be MALE or FEMALE",
+        });
+      }
     }
 
 
@@ -180,6 +204,8 @@ export const updateProfile = async (
 
         avatarMode,
 
+        gender: parsedGender,
+
         /*
           If user clicks "Use Initials",
           remove the previously selected avatar.
@@ -212,6 +238,7 @@ export const updateProfile = async (
 
         avatarMode: true,
         avatarId: true,
+        gender: true,
 
         createdAt: true,
         updatedAt: true,
@@ -301,6 +328,7 @@ export const getMyProfile = async (
 
           avatarMode: true,
           avatarId: true,
+        gender: true,
 
           createdAt: true,
           updatedAt: true,
@@ -333,5 +361,81 @@ export const getMyProfile = async (
     return res.status(500).json({
       error: "Failed to fetch profile",
     });
+  }
+};
+
+// ======================================================
+// GET MY GENDER
+// ======================================================
+
+export const getMyGender = async (
+  req: AuthRequest,
+  res: Response
+): Promise<any> => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return res.status(401).json({ error: "Unauthorized access" });
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { gender: true },
+    });
+
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    return res.status(200).json({
+      status: "success",
+      data: {
+        gender: user.gender,
+        hasGender: user.gender !== null,
+      },
+    });
+  } catch (error) {
+    console.error("Fetch gender error:", error);
+    return res.status(500).json({ error: "Failed to fetch gender" });
+  }
+};
+
+
+// ======================================================
+// SET MY GENDER
+// ======================================================
+
+export const setMyGender = async (
+  req: AuthRequest,
+  res: Response
+): Promise<any> => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) {
+      return res.status(401).json({ error: "Unauthorized access" });
+    }
+
+    const parsed = parseGender(req.body?.gender);
+    if (parsed === undefined) {
+      return res.status(400).json({ error: "gender must be MALE or FEMALE" });
+    }
+
+    const user = await prisma.user.update({
+      where: { id: userId },
+      data: { gender: parsed },
+      select: { gender: true },
+    });
+
+    return res.status(200).json({
+      status: "success",
+      message: "Gender updated successfully",
+      data: {
+        gender: user.gender,
+        hasGender: user.gender !== null,
+      },
+    });
+  } catch (error) {
+    console.error("Update gender error:", error);
+    return res.status(500).json({ error: "Failed to update gender" });
   }
 };

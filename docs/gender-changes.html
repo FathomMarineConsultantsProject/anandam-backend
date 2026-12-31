@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>User gender and mood check-in popup: changes</title>
+<style>
+  body { font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2933; max-width: 860px; margin: 40px auto; padding: 0 20px; }
+  h1 { font-size: 26px; margin-bottom: 4px; }
+  h2 { font-size: 19px; margin-top: 36px; border-bottom: 1px solid #e4e7eb; padding-bottom: 6px; }
+  h3 { font-size: 15px; margin: 22px 0 6px; }
+  p, li { margin: 6px 0; }
+  code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: #f3f4f6; padding: 12px 14px; border-radius: 6px; overflow-x: auto; font-size: 13px; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  th, td { border: 1px solid #e4e7eb; padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: #f9fafb; }
+  .muted { color: #616e7c; }
+</style>
+</head>
+<body>
+
+<h1>User gender and mood check-in popup: changes</h1>
+<p class="muted">Mood check-in will use separate female and male illustrations. The app did not store gender before; it was guessed from the avatar choice, which fails when a user keeps initials as the profile picture. This change stores gender, exposes it through an API and asks users who have not set it.</p>
+
+<h2>Backend</h2>
+
+<h3>Database</h3>
+<p>Migration <code>20261231000000_user_gender</code>, applied to the database.</p>
+<table>
+  <tr><th>Change</th><th>Detail</th></tr>
+  <tr><td>New enum <code>Gender</code></td><td><code>MALE</code>, <code>FEMALE</code></td></tr>
+  <tr><td>New column <code>User.gender</code></td><td>Optional. Existing users stay empty until they choose.</td></tr>
+</table>
+
+<h3>GET /api/profile/gender</h3>
+<p>For the mood check-in. Needs a logged-in user.</p>
+<pre>{
+  "status": "success",
+  "data": { "gender": "FEMALE", "hasGender": true }
+}</pre>
+<p>When nothing is set: <code>{ "gender": null, "hasGender": false }</code>.</p>
+
+<h3>PUT /api/profile/gender</h3>
+<p>Body: <code>{ "gender": "MALE" }</code> or <code>{ "gender": "FEMALE" }</code>. Case and surrounding spaces are ignored. Any other value, a missing value or a non-text value returns 400 and changes nothing. Returns the same shape as the GET.</p>
+
+<h3>GET and PATCH /api/profile</h3>
+<table>
+  <tr><th>Call</th><th>Change</th></tr>
+  <tr><td>GET</td><td>Response now includes <code>gender</code>.</td></tr>
+  <tr><td>PATCH</td><td>Accepts <code>gender</code>. Leaving it out keeps the current value, <code>null</code> clears it, an invalid value returns 400.</td></tr>
+</table>
+
+<h3>Backend files changed</h3>
+<table>
+  <tr><th>File</th><th>Change</th></tr>
+  <tr><td><code>prisma/schema.prisma</code></td><td>Added the <code>Gender</code> enum and <code>User.gender</code></td></tr>
+  <tr><td><code>prisma/migrations/20261231000000_user_gender/migration.sql</code></td><td>New. Creates the enum and adds the column.</td></tr>
+  <tr><td><code>src/controllers/profile.controller.ts</code></td><td>Gender parsing, <code>getMyGender</code>, <code>setMyGender</code>, gender in profile read and update</td></tr>
+  <tr><td><code>src/routes/profile.route.ts</code></td><td>Registers <code>GET</code> and <code>PUT /gender</code></td></tr>
+</table>
+
+<h2>Frontend</h2>
+
+<h3>Popup at mood check-in</h3>
+<p>A user with no gender sees a popup titled "Add your gender" with a short explanation, two choices (Female, Male) and the buttons Not now and Save. Save stays disabled until a choice is made.</p>
+<ul>
+  <li>Shown on the full check-in page (<code>/mood</code>) and the quick mood page.</li>
+  <li>On the quick mood popup that appears during the day, the question is the first step, followed by the usual mood choices.</li>
+  <li>Not now, the close button or Esc hides it for the rest of the browser session. Nothing is saved.</li>
+  <li>After Save it does not show again. A failed save shows an error and keeps the choice on screen.</li>
+  <li>When a gender is saved, the page fires an <code>anandam:gender-saved</code> event. The <code>useGender</code> hook in the same file returns the stored gender and is the one to use for picking the female or male illustrations.</li>
+</ul>
+
+<h3>Settings</h3>
+<p>The profile page has a Gender row. In view mode it shows Female, Male or a dash. In edit mode it is a dropdown with Female and Male, saved with the rest of the profile.</p>
+
+<h3>Frontend files changed</h3>
+<table>
+  <tr><th>File</th><th>Change</th></tr>
+  <tr><td><code>src/components/mood/GenderPrompt.jsx</code></td><td>New. The popup, the shared choice step and the <code>useGender</code> hook.</td></tr>
+  <tr><td><code>src/styles/gender-prompt.css</code></td><td>New. Popup styling, matching the existing mood popup.</td></tr>
+  <tr><td><code>src/api/profileApi.js</code></td><td>Added <code>getGender</code> and <code>saveGender</code></td></tr>
+  <tr><td><code>src/pages/ProfilePage.jsx</code></td><td>Gender row in view mode, dropdown in edit mode, gender sent on save</td></tr>
+  <tr><td><code>src/pages/MoodCheckinPage.jsx</code></td><td>Renders the popup</td></tr>
+  <tr><td><code>src/pages/MoodPage.jsx</code></td><td>Renders the popup</td></tr>
+  <tr><td><code>src/components/mood/MoodPrompt.jsx</code></td><td>Gender step before the mood choices when gender is missing</td></tr>
+</table>
+
+<h2>Checked</h2>
+<ul>
+  <li>Type check on the backend and a production build of the frontend both pass.</li>
+  <li>26 API checks: empty state, set, read back, case handling, invalid values (text, numbers, booleans, objects, arrays, missing), profile PATCH keep, set and clear, separation between users, requests without a token.</li>
+  <li>12 browser checks: popup on a user with no gender, Save disabled until a choice, Not now, skip remembered for the session, save, no popup afterwards, Gender in Settings, changing it in Settings.</li>
+  <li>Not covered by an automated check: the gender step inside the quick mood popup.</li>
+</ul>
+
+</body>
+</html>
